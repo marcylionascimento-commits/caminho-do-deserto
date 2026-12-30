@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Caminho do Deserto</title>
+  <title>Caminho do Deserto · Davi (1 Samuel 16–17)</title>
   <link
     rel="icon"
     type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23321b2d'/%3E%3Ccircle cx='22' cy='11' r='5' fill='%23f9d483'/%3E%3Cpath d='M3 26L14 9l11 17z' fill='%23cc5c34'/%3E%3Cpath d='M14 9l11 17h-8z' fill='%23eec07c'/%3E%3C/svg%3E"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23313654'/%3E%3Ccircle cx='22' cy='10' r='5' fill='%23fff2b2'/%3E%3Cpath d='M0 24 Q10 15 18 20 Q25 14 32 22 L32 32 L0 32 Z' fill='%236c8056'/%3E%3Cpath d='M8 22 Q16 14 23 19' fill='none' stroke='%23f2c769' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,7 +15,7 @@
     href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="styles.css?v=0.3.0" />
+  <link rel="stylesheet" href="styles.css?v=0.4.0" />
 </head>
 <body>
   <main class="stage-shell" aria-label="Caminho do Deserto">
@@ -24,14 +24,14 @@
         id="game-canvas"
         width="960"
         height="540"
-        aria-label="Área do jogo Caminho do Deserto e Vale de Elá."
+        aria-label="Área do jogo Caminho do Deserto: Belém, Estrada ao Acampamento e Vale de Elá."
       >
         Seu navegador precisa suportar Canvas e WebAssembly para jogar Caminho do Deserto.
       </canvas>
 
       <header class="hud" aria-label="Estado de Davi e controles">
         <div class="hud-left">
-          <div class="stat-bars" aria-label="Barras de saúde, armadura e stamina">
+          <div class="stat-bars" aria-label="Barras de saúde, proteção e stamina">
             <div class="stat-row" title="Saúde">
               <svg class="stat-icon icon-hp" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
                 <path d="M12 20.6 4.4 13a4.9 4.9 0 0 1 6.9-6.9L12 6.8l.7-.7a4.9 4.9 0 0 1 6.9 6.9L12 20.6Z" />
@@ -41,11 +41,11 @@
               </span>
             </div>
 
-            <div class="stat-row" title="Armadura">
+            <div class="stat-row" title="Proteção / Manto">
               <svg class="stat-icon icon-armor" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
                 <path d="M12 2.5 4.5 5.6v5.7c0 4.8 3.2 9.1 7.5 10.4 4.3-1.3 7.5-5.6 7.5-10.4V5.6L12 2.5Z" />
               </svg>
-              <span class="stat-track" role="progressbar" aria-label="Armadura" aria-valuemin="0" aria-valuemax="60" aria-valuenow="60" id="bar-armor-role">
+              <span class="stat-track" role="progressbar" aria-label="Proteção" aria-valuemin="0" aria-valuemax="60" aria-valuenow="60" id="bar-armor-role">
                 <span class="stat-fill fill-armor" id="bar-armor"></span>
               </span>
             </div>
@@ -65,7 +65,7 @@
             id="btn-weapon"
             class="weapon-pill"
             aria-label="Alternar arma (Q)"
-            title="Alternar arma (Q ou 1/2)"
+            title="Alternar arma (Q ou 1/2/3)"
           >
             <svg class="weapon-icon icon-sword" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="m14.5 17.5-10-10V3h4.5l10 10" />
@@ -76,8 +76,17 @@
               <circle cx="12" cy="12" r="3" />
               <path d="M4.5 16.5c2.5 2 5 2.5 7.5 1 2.5-1.5 5-5.5 7-10.5" />
             </svg>
-            <span id="weapon-label">Espada</span>
+            <span id="weapon-label">Cajado</span>
           </button>
+
+          <span class="hud-pill stones-pill" id="stones-pill" aria-label="Pedras lisas do riacho" hidden>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <ellipse cx="12" cy="12" rx="9" ry="7" />
+            </svg>
+            <span id="stones-count">0 / 5</span>
+          </span>
+
+          <span class="hud-pill camel-act-badge" id="camel-act-badge" hidden>Etapa 1/3 · Estrada de Belém</span>
 
           <div class="altar-toast" id="altar-toast" aria-hidden="true">Altar Ativado</div>
         </div>
@@ -85,10 +94,25 @@
         <div class="hud-right">
           <div class="meta-group" aria-label="Progresso da fase">
             <span class="meta-time" id="time-display">00:00</span>
-            <span class="meta-enemies" id="enemies-display">0 / 8</span>
+            <span class="meta-enemies" id="enemies-display">0 / 14</span>
           </div>
 
           <div class="hud-actions">
+            <button
+              type="button"
+              id="btn-pause"
+              class="icon-btn"
+              aria-label="Pausar jogo"
+              aria-pressed="false"
+              title="Pausar (Esc ou P)"
+              hidden
+            >
+              <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="4" width="4" height="16" rx="1.2" />
+                <rect x="14" y="4" width="4" height="16" rx="1.2" />
+              </svg>
+            </button>
+
             <button
               type="button"
               id="btn-fullscreen"
@@ -149,11 +173,13 @@
 
       <div class="boss-hud" id="boss-hud" aria-hidden="true">
         <div class="boss-header">
-          <span class="boss-name">Golias · Campeão Filisteu</span>
+          <span class="boss-name" id="boss-name">Golias de Gate · Fase 1</span>
           <span class="boss-stun-badge" id="boss-stun-badge" hidden>Atordoado</span>
         </div>
         <span class="boss-track">
           <span class="boss-fill" id="boss-fill"></span>
+          <span class="boss-notch notch-65" aria-hidden="true"></span>
+          <span class="boss-notch notch-30" aria-hidden="true"></span>
         </span>
       </div>
 
@@ -172,7 +198,7 @@
         </div>
 
         <div class="touch-cluster touch-actions">
-          <button type="button" class="touch-btn touch-weapon" id="touch-weapon" aria-label="Alternar Espada ou Funda">
+          <button type="button" class="touch-btn touch-weapon" id="touch-weapon" aria-label="Alternar arma">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 12a8 8 0 0 1 13.7-5.6L20 9" />
               <path d="M20 4v5h-5" />
@@ -200,17 +226,17 @@
 
       <section class="overlay overlay-title is-visible" id="overlay-title" aria-labelledby="title-heading">
         <div class="overlay-inner">
-          <h1 id="title-heading" class="game-title">Caminho do Deserto</h1>
+          <h1 id="title-heading" class="game-title">Davi · Caminho do Deserto</h1>
           <p class="game-subtitle">
-            De Belém ao Oásis, cavalgue pela Cidade Antiga e enfrente Golias no Vale de Elá.
+            1 Samuel 16–17: proteja o rebanho em Belém, cavalgue ao acampamento e vença Golias no Vale de Elá.
           </p>
           <div class="stage-picker" role="group" aria-label="Escolher fase">
-            <button type="button" class="stage-btn is-selected" data-stage="1" id="btn-stage-1" aria-pressed="true">Fase 1 · Deserto</button>
-            <button type="button" class="stage-btn" data-stage="2" id="btn-stage-2" aria-pressed="false">Fase 2 · Cidade Antiga</button>
+            <button type="button" class="stage-btn is-selected" data-stage="1" id="btn-stage-1" aria-pressed="true">Fase 1 · Belém</button>
+            <button type="button" class="stage-btn" data-stage="2" id="btn-stage-2" aria-pressed="false">Fase 2 · Camelo</button>
             <button type="button" class="stage-btn" data-stage="3" id="btn-stage-3" aria-pressed="false">Fase 3 · Vale de Elá</button>
           </div>
           <button type="button" id="btn-start" class="cta-btn">Jogar</button>
-          <p class="controls-hint">A/D mover · Espaço pular · J/Z/Clique atacar · Q trocar arma · E montar</p>
+          <p class="controls-hint">A/D mover · Espaço pular · J/Z/Clique atacar · Q trocar arma · Esc/P pausar</p>
         </div>
       </section>
 
@@ -223,7 +249,7 @@
           <div class="dlg-box" id="dlg-box" role="button" tabindex="0" aria-label="Avançar diálogo">
             <div class="dlg-header">
               <span class="dlg-speaker" id="dlg-speaker">Jessé</span>
-              <span class="dlg-progress" id="dlg-progress">1 / 3</span>
+              <span class="dlg-progress" id="dlg-progress">1 / 2</span>
               <button type="button" class="dlg-skip-btn" id="btn-dlg-skip">Pular</button>
             </div>
             <p class="dlg-text" id="dlg-text"></p>
@@ -238,7 +264,7 @@
           <article class="scroll-body">
             <div class="scroll-frame">
               <span class="scroll-tag" id="scroll-stage-tag">Fase 1</span>
-              <h2 class="scroll-title" id="scroll-title">A Missão no Deserto</h2>
+              <h2 class="scroll-title" id="scroll-title">O Pastor de Belém</h2>
               <blockquote class="scroll-verse" id="scroll-verse"></blockquote>
               <cite class="scroll-ref" id="scroll-ref"></cite>
               <div class="scroll-stats" id="scroll-stats" hidden>
@@ -247,8 +273,8 @@
                   <span class="scroll-stat-value" id="final-time">00:00</span>
                 </div>
                 <div class="scroll-stat">
-                  <span class="scroll-stat-label">Filisteus</span>
-                  <span class="scroll-stat-value" id="final-defeated">0 / 8</span>
+                  <span class="scroll-stat-label">Vencidos</span>
+                  <span class="scroll-stat-value" id="final-defeated">0 / 14</span>
                 </div>
                 <div class="scroll-stat">
                   <span class="scroll-stat-label">Altares</span>
@@ -256,12 +282,25 @@
                 </div>
               </div>
               <div class="scroll-actions">
-                <button type="button" id="btn-scroll-primary" class="cta-btn scroll-cta">Começar jornada</button>
+                <button type="button" id="btn-scroll-primary" class="cta-btn scroll-cta">Proteger o rebanho</button>
                 <button type="button" id="btn-scroll-replay" class="cta-btn scroll-cta-secondary" hidden>Repetir fase</button>
               </div>
             </div>
           </article>
           <div class="scroll-roller scroll-roller-bottom" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <section class="overlay overlay-pause" id="overlay-pause" role="dialog" aria-modal="true" aria-labelledby="pause-heading" aria-hidden="true">
+        <div class="pause-card">
+          <span class="pause-stage" id="pause-stage-label">Fase 1 · Belém</span>
+          <h2 id="pause-heading" class="pause-title">Jogo Pausado</h2>
+          <div class="pause-actions">
+            <button type="button" id="btn-pause-resume" class="cta-btn pause-btn">Continuar</button>
+            <button type="button" id="btn-pause-restart" class="cta-btn pause-btn pause-btn-ghost">Reiniciar Fase</button>
+            <button type="button" id="btn-pause-menu" class="cta-btn pause-btn pause-btn-ghost">Voltar ao Menu Inicial</button>
+          </div>
+          <p class="pause-hint">Pressione Esc ou P para continuar</p>
         </div>
       </section>
 
@@ -272,15 +311,16 @@
       Tela cheia (paisagem)
     </button>
 
-    <p class="wasm-credit" aria-hidden="true">Motor em Blood · WebAssembly · Espada, Funda &amp; Camelo</p>
+    <p class="wasm-credit" aria-hidden="true">Motor em Blood · WebAssembly · Arte Chibi Cel-Shaded · 1 Samuel 16–17</p>
   </main>
 
-  <script defer src="game-wasm.js?v=0.3.0"></script>
-  <script defer src="audio.js?v=0.3.0"></script>
-  <script defer src="world/parallax_ancient_city.js?v=0.3.0"></script>
-  <script defer src="renderer.js?v=0.3.0"></script>
-  <script defer src="scenes/dialogue.js?v=0.3.0"></script>
-  <script defer src="scenes/scroll.js?v=0.3.0"></script>
-  <script defer src="main.js?v=0.3.0"></script>
+  <script defer src="game-wasm.js?v=0.4.0"></script>
+  <script defer src="audio.js?v=0.4.0"></script>
+  <script defer src="art/chibi_renderer.js?v=0.4.0"></script>
+  <script defer src="world/parallax_biblical.js?v=0.4.0"></script>
+  <script defer src="renderer.js?v=0.4.0"></script>
+  <script defer src="scenes/dialogue.js?v=0.4.0"></script>
+  <script defer src="scenes/scroll.js?v=0.4.0"></script>
+  <script defer src="main.js?v=0.4.0"></script>
 </body>
 </html>

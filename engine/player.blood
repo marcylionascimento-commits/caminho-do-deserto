@@ -1,6 +1,6 @@
 namespace deserto
 
-// Modular weapon descriptor: Sword & Sling share the exact same player pipeline.
+// Modular weapon descriptor: Shepherd Staff, Sling, and Unlocked Goliath Sword share one pipeline.
 @derive(Copy)
 pub struct WeaponSpec {
     pub kind: u32
@@ -25,32 +25,45 @@ pub fn weapon_spec(kind: u32) -> WeaponSpec {
             special_stamina_cost: SLING_STAMINA_COST
             charge_time: SLING_CHARGE_TIME
             swing_duration: 0.18
-            reach: 340.0
+            reach: 380.0
             proj_kind: PROJ_SLING_STONE
-            proj_speed: 560.0
+            proj_speed: 600.0
         }
-    } else {
+    } else if kind == WEAPON_SWORD {
         WeaponSpec {
             kind: WEAPON_SWORD
             is_ranged: 0
             quick_damage: SWORD_QUICK_DAMAGE
+            special_damage: SWORD_SPECIAL_DAMAGE
+            special_stamina_cost: SPECIAL_STAMINA_COST
+            charge_time: 0.30
+            swing_duration: 0.17
+            reach: 78.0
+            proj_kind: PROJ_ANOINTING_WAVE
+            proj_speed: 560.0
+        }
+    } else {
+        WeaponSpec {
+            kind: WEAPON_STAFF
+            is_ranged: 0
+            quick_damage: STAFF_QUICK_DAMAGE
             special_damage: SPECIAL_DAMAGE
             special_stamina_cost: SPECIAL_STAMINA_COST
             charge_time: SPECIAL_CHARGE_TIME
             swing_duration: 0.19
-            reach: 68.0
+            reach: 72.0
             proj_kind: PROJ_ANOINTING_WAVE
             proj_speed: 520.0
         }
     }
 }
 
-pub const MOVE_SPEED: f32 = 258.0
-pub const GROUND_ACCEL: f32 = 1950.0
-pub const AIR_ACCEL: f32 = 1350.0
+pub const MOVE_SPEED: f32 = 262.0
+pub const GROUND_ACCEL: f32 = 1980.0
+pub const AIR_ACCEL: f32 = 1380.0
 pub const GROUND_FRICTION: f32 = 1800.0
 pub const GRAVITY: f32 = 1680.0
-pub const JUMP_VY: f32 = -610.0
+pub const JUMP_VY: f32 = -618.0
 pub const SHORT_HOP_MULT: f32 = 2.15
 pub const COYOTE_TIME: f32 = 0.09
 pub const JUMP_BUFFER: f32 = 0.10
@@ -74,7 +87,7 @@ priv fn start_quick_attack(mut s: GameState, spec: WeaponSpec) -> u32 {
     let ev: u32 = EVENT_SLASH
     if spec.is_ranged == 1 {
         let dir = s.player.facing.to_f32()
-        let sy = if s.player.mounted == 1 { s.player.y - 46.0 } else { s.player.y - 34.0 }
+        let sy = if s.player.mounted == 1 { s.player.y - 46.0 } else { s.player.y - 38.0 }
         let vx_boost = if s.player.mounted == 1 { s.player.vx * 0.35 } else { 0.0 }
         let _ = spawn_projectile(
             mut s,
@@ -82,10 +95,10 @@ priv fn start_quick_attack(mut s: GameState, spec: WeaponSpec) -> u32 {
             s.player.x + dir * 20.0,
             sy,
             dir * spec.proj_speed + vx_boost,
-            -125.0,
+            -165.0,
             9.0,
             spec.quick_damage,
-            0.95
+            1.05
         )
         ev = EVENT_SLING
     }
@@ -100,7 +113,11 @@ priv fn start_quick_attack(mut s: GameState, spec: WeaponSpec) -> u32 {
 }
 
 pub fn toggle_weapon(mut s: GameState) -> u32 {
-    s.player.weapon_kind = if s.player.weapon_kind == WEAPON_SWORD { WEAPON_SLING } else { WEAPON_SWORD }
+    if s.player.weapon_kind == WEAPON_SLING {
+        s.player.weapon_kind = if s.player.sword_unlocked == 1 { WEAPON_SWORD } else { WEAPON_STAFF }
+    } else {
+        s.player.weapon_kind = WEAPON_SLING
+    }
     s.player.attack_state = ATK_NONE
     s.player.attack_timer = 0.0
     s.player.charge_time = 0.0
@@ -129,15 +146,20 @@ priv fn update_attack(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     }
 
     if s.player.attack_state == ATK_CHARGE {
+        let needed_stamina = if spec.kind == WEAPON_SLING && s.player.smooth_stones > 0 {
+            SMOOTH_STONE_STAMINA_COST
+        } else {
+            spec.special_stamina_cost
+        }
         if atk_held && !atk_released {
             s.player.charge_time = s.player.charge_time + dt
-            if s.player.charge_time >= spec.charge_time && s.player.charge_notified == 0 && s.player.stamina >= spec.special_stamina_cost {
+            if s.player.charge_time >= spec.charge_time && s.player.charge_notified == 0 && s.player.stamina >= needed_stamina {
                 s.player.charge_notified = 1
                 events = events | EVENT_CHARGE_READY
             }
             return events
         }
-        if s.player.charge_time >= spec.charge_time && s.player.stamina >= spec.special_stamina_cost {
+        if s.player.charge_time >= spec.charge_time && s.player.stamina >= needed_stamina {
             if spec.kind == WEAPON_SLING {
                 return events | cast_anointed_stone(mut s)
             }
@@ -161,7 +183,7 @@ priv fn move_and_collide_x(mut s: GameState, dt: f32) {
 
     for i in 0..s.platform_count.to_u64() {
         let p = s.platforms[i]
-        if p.kind == 0 {
+        if p.kind == PLAT_GROUND && p.w > 0.0 {
             let overlap_y = p_bottom > p.y && p_top < p.y + p.h
             if overlap_y {
                 if s.player.vx > 0.0 && next_x + PLAYER_HALF_W > p.x && s.player.x + PLAYER_HALF_W <= p.x + 6.0 {
@@ -197,11 +219,13 @@ priv fn move_and_collide_y(mut s: GameState, dt: f32) -> u32 {
     if s.player.vy >= 0.0 {
         for i in 0..s.platform_count.to_u64() {
             let p = s.platforms[i]
-            let overlap_x = p_right > p.x && p_left < p.x + p.w
-            if overlap_x && prev_y <= p.y + 8.0 && next_y >= p.y {
-                next_y = p.y
-                s.player.vy = 0.0
-                landed = true
+            if p.w > 0.0 {
+                let overlap_x = p_right > p.x && p_left < p.x + p.w
+                if overlap_x && prev_y <= p.y + 8.0 && next_y >= p.y {
+                    next_y = p.y
+                    s.player.vy = 0.0
+                    landed = true
+                }
             }
         }
     }
@@ -243,7 +267,8 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     if s.player.knockback_timer <= 0.0 {
         if s.player.mounted == 1 {
             s.player.facing = 1
-            let target_vx = camel_target_vx(input_flags)
+            let act = if s.camel_act == 0 { 1 } else { s.camel_act }
+            let target_vx = camel_target_vx_for_act(input_flags, act)
             let accel = if s.player.on_ground == 1 { CAMEL_ACCEL } else { AIR_ACCEL }
             s.player.vx = approach(s.player.vx, target_vx, accel * dt)
         } else {
@@ -259,7 +284,7 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
                 if s.player.attack_state != ATK_SLASH {
                     s.player.facing = if dir > 0.0 { 1 } else { -1 }
                 }
-                let speed_scale: f32 = if s.player.attack_state == ATK_CHARGE { 0.60 } else { 1.0 }
+                let speed_scale: f32 = if s.player.attack_state == ATK_CHARGE { 0.62 } else { 1.0 }
                 let accel = if s.player.on_ground == 1 { GROUND_ACCEL } else { AIR_ACCEL }
                 s.player.vx = approach(s.player.vx, dir * MOVE_SPEED * speed_scale, accel * dt)
             } else {

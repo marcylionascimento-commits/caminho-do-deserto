@@ -1,0 +1,128 @@
+namespace deserto
+
+test "goliath bronze armor blocks chest hits while forehead hits pierce and stun" {
+    let s = fresh_state()
+    build_stage_valley(mut s)
+    s.phase = PHASE_PLAYING
+    let bi = s.boss_index.to_u64()
+    assert s.enemies[bi].kind == ENEMY_GOLIATH
+    assert s.enemies[bi].hp == GOLIATH_HP
+    assert goliath_phase_for_hp(s.enemies[bi].hp) == 1
+
+    // Frontal quick hit on chest/bronze armor -> blocked
+    let ev_block = damage_enemy(mut s, bi, STAFF_QUICK_DAMAGE, 1, 0)
+    assert (ev_block & EVENT_BLOCKED) != 0
+    assert s.enemies[bi].hp == GOLIATH_HP
+
+    // Forehead hit helper distinguishes brow vs chest
+    assert goliath_is_forehead_hit(GROUND_Y, GROUND_Y - GOLIATH_H + 20.0)
+    assert !goliath_is_forehead_hit(GROUND_Y, GROUND_Y - 36.0)
+
+    // Forehead Smooth Stone hit stuns Goliath and deals bonus critical damage
+    let ev_fh = damage_enemy(mut s, bi, SMOOTH_STONE_DAMAGE, 1, 2 | 4)
+    assert (ev_fh & EVENT_BOSS_STUN) != 0
+    assert s.enemies[bi].ai_state == AI_STAGGER
+    assert s.enemies[bi].hp < GOLIATH_HP - SMOOTH_STONE_DAMAGE
+}
+
+test "goliath transitions through phases 1 -> 2 -> 3 with spear platform and falling rocks" {
+    let s = fresh_state()
+    build_stage_valley(mut s)
+    s.phase = PHASE_PLAYING
+    s.boss_active = 1
+    s.boss_phase = 1
+    let bi = s.boss_index.to_u64()
+
+    // Drop HP into Phase 2 (<= 234)
+    let ev_p2 = damage_enemy(mut s, bi, 130, 1, 2)
+    assert (ev_p2 & EVENT_BOSS_PHASE) != 0
+    assert s.enemies[bi].boss_phase == 2
+    assert s.boss_phase == 2
+
+    // Embedding Goliath's thrown spear activates temporary platform (kind == PLAT_SPEAR)
+    let ev_emb = embed_goliath_spear(mut s, 8420.0)
+    assert (ev_emb & EVENT_SPEAR_EMBED) != 0
+    let pi = s.spear_plat_idx.to_u64()
+    assert s.platforms[pi].kind == PLAT_SPEAR
+    assert s.platforms[pi].w > 50.0
+    // Platform expires cleanly after timer
+    update_spear_platform(mut s, SPEAR_PLATFORM_SECONDS + 0.1)
+    assert s.platforms[pi].w == 0.0
+
+    // Drop HP into Phase 3 (<= 108)
+    s.enemies[bi].ai_state = AI_PATROL
+    let ev_p3 = damage_enemy(mut s, bi, 130, 1, 2)
+    assert (ev_p3 & EVENT_BOSS_PHASE) != 0
+    assert s.enemies[bi].boss_phase == 3
+    assert s.boss_phase == 3
+
+    // Phase 3 rockfall spawns falling boulders
+    s.enemies[bi].ai_state = AI_ROCK_TELEGRAPH
+    s.enemies[bi].state_timer = 0.01
+    s.player.x = 8320.0
+    let _ = update_goliath(mut s, bi, 0.05)
+    let rock_count: u32 = 0
+    for w in 0..MAX_WAVES {
+        if s.waves[w].active == 1 && s.waves[w].kind == PROJ_FALLING_ROCK {
+            rock_count = rock_count + 1
+        }
+    }
+    assert rock_count >= 3
+}
+
+test "goliath kneels at 1 HP before cinematic finishing blow unlocks the sword" {
+    let s = fresh_state()
+    build_stage_valley(mut s)
+    s.phase = PHASE_PLAYING
+    let bi = s.boss_index.to_u64()
+    s.enemies[bi].hp = 40
+    s.player.sword_unlocked = 0
+
+    // Lethal sling/stone hit puts Goliath into AI_BOSS_KNEEL at 1 HP
+    let ev_kneel = damage_enemy(mut s, bi, 80, 1, 2 | 4)
+    assert (ev_kneel & EVENT_BOSS_KNEEL) != 0
+    assert s.enemies[bi].active == 1
+    assert s.enemies[bi].hp == 1
+    assert s.enemies[bi].ai_state == AI_BOSS_KNEEL
+    assert s.player.sword_unlocked == 0
+    assert s.boss_active != 2
+
+    // Finishing blow defeats Goliath and unlocks Sword!
+    let ev_fin = damage_enemy(mut s, bi, STAFF_QUICK_DAMAGE, 1, 0)
+    assert (ev_fin & EVENT_ENEMY_KO) != 0
+    assert (ev_fin & EVENT_SWORD_UNLOCK) != 0
+    assert s.enemies[bi].active == 0
+    assert s.boss_active == 2
+    assert s.player.sword_unlocked == 1
+
+    // Toggle weapon now cycles between unlocked Sword and Sling
+    s.player.weapon_kind = WEAPON_SLING
+    let _ = toggle_weapon(mut s)
+    assert s.player.weapon_kind == WEAPON_SWORD
+}
+
+test "stage 3 brook provides 5 smooth stones that fire PROJ_SMOOTH_STONE when charged" {
+    let s = fresh_state()
+    build_stage_valley(mut s)
+    s.phase = PHASE_PLAYING
+
+    let stone_pickups: u32 = 0
+    for i in 0..s.water_count.to_u64() {
+        if s.waters[i].kind == PICKUP_SMOOTH_STONE {
+            stone_pickups = stone_pickups + 1
+            s.player.x = s.waters[i].x
+            s.player.y = s.waters[i].y + 20.0
+            let ev = collect_waters(mut s)
+            assert (ev & EVENT_SMOOTH_STONE) != 0
+        }
+    }
+    assert stone_pickups == 5
+    assert s.player.smooth_stones == 5
+
+    s.player.weapon_kind = WEAPON_SLING
+    s.player.stamina = 60.0
+    let ev_cast = cast_anointed_stone(mut s)
+    assert (ev_cast & EVENT_ANOINTED_STONE) != 0
+    assert s.player.smooth_stones == 4
+    assert s.waves[0].kind == PROJ_SMOOTH_STONE
+}

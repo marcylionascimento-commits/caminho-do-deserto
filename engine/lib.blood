@@ -14,7 +14,7 @@ priv fn clamp_dt(dt: f32) -> f32 {
 
 priv fn update_camera(mut s: GameState, dt: f32) {
     let look_ahead: f32 = if s.player.mounted == 1 {
-        155.0
+        165.0
     } else {
         s.player.facing.to_f32() * 90.0
     }
@@ -25,7 +25,7 @@ priv fn update_camera(mut s: GameState, dt: f32) {
         0.0
     }
     let target = std.f32.clamp(s.player.x + look_ahead - VIEW_WIDTH * 0.42, min_cam, max_cam)
-    let follow_rate: f32 = if s.player.mounted == 1 { 7.8 } else { 6.2 }
+    let follow_rate: f32 = if s.player.mounted == 1 { 8.4 } else { 6.4 }
     let alpha = std.f32.min(1.0, follow_rate * dt)
     s.camera_x = s.camera_x + (target - s.camera_x) * alpha
 }
@@ -42,13 +42,15 @@ pub fn init_game(mut s: GameState) {
 
 pub fn start_stage(mut s: GameState, stage: u32) {
     let keep_world = s.world_time
+    let keep_sword = s.player.sword_unlocked
     s.phase = PHASE_PLAYING
     s.elapsed_time = 0.0
     s.world_time = keep_world
     s.camera_x = 0.0
     s.hitstop_timer = 0.0
     s.player = default_player()
-    if stage == STAGE_CITY {
+    s.player.sword_unlocked = keep_sword
+    if stage == STAGE_CAMEL {
         build_stage_city(mut s)
     } else if stage == STAGE_VALLEY {
         build_stage_valley(mut s)
@@ -126,8 +128,8 @@ pub fn game_step(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     step_frame(mut s, dt, input_flags)
 }
 
-test "game_state_size matches 2048-byte ABI and hitstop pauses simulation cleanly" {
-    assert game_state_size() == 2048
+test "game_state_size matches 4272-byte ABI and hitstop pauses simulation cleanly" {
+    assert game_state_size() == 4272
     assert std.mem.align_of<GameState>() == 4
 
     let s = fresh_state()

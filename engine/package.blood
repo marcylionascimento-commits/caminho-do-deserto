@@ -1,6 +1,6 @@
 Package {
     name: "deserto"
-    version: "0.3.0"
+    version: "0.4.0"
     ffi: Ffi {
         symbols: [
             "game_state_size",

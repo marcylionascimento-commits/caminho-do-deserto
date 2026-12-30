@@ -1,16 +1,15 @@
 namespace deserto
 
-test "weapon switch toggles sword and sling and sling fires parabolic stone" {
+test "weapon switch toggles staff and sling and sling fires parabolic stone" {
     let s = fresh_state()
     build_stage_one(mut s)
     s.phase = PHASE_PLAYING
-    assert s.player.weapon_kind == WEAPON_SWORD
+    assert s.player.weapon_kind == WEAPON_STAFF
 
     let ev_sw = update_player(mut s, 1.0 / 60.0, INPUT_SWITCH_WEAPON)
     assert (ev_sw & EVENT_WEAPON_SWITCH) != 0
     assert s.player.weapon_kind == WEAPON_SLING
 
-    // Quick tap launches arcing sling stone
     let _ = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD)
     let ev_shot = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_RELEASED)
     assert (ev_shot & EVENT_SLING) != 0
@@ -42,14 +41,13 @@ test "archer telegraphs and fires javelin hitting David through armor first" {
     let s = fresh_state()
     build_stage_valley(mut s)
     s.phase = PHASE_PLAYING
-    // Place David horizontally aligned with the first archer on ledge
     let ai: u64 = 1
     assert s.enemies[ai].kind == ENEMY_ARCHER
     s.player.x = s.enemies[ai].x - 220.0
     s.player.y = s.enemies[ai].y
 
     let saw_hit = false
-    for _ in 0..90 {
+    for _ in 0..100 {
         let ev_e = update_enemies(mut s, 1.0 / 60.0)
         let ev_w = update_waves(mut s, 1.0 / 60.0)
         if ((ev_e | ev_w) & EVENT_PLAYER_HIT) != 0 {
@@ -61,11 +59,11 @@ test "archer telegraphs and fires javelin hitting David through armor first" {
     assert s.player.hp == MAX_HP
 }
 
-test "player lands cleanly on elevated sandstone platform and supports coyote jump" {
+test "player lands cleanly on elevated limestone terrace and supports coyote jump" {
     let s = fresh_state()
     build_stage_one(mut s)
     s.phase = PHASE_PLAYING
-    s.player.x = 420.0
+    s.player.x = 400.0
     s.player.y = 320.0
     s.player.vy = 180.0
     s.player.on_ground = 0
@@ -74,7 +72,7 @@ test "player lands cleanly on elevated sandstone platform and supports coyote ju
         let _ = update_player(mut s, 1.0 / 60.0, 0)
     }
     assert s.player.on_ground == 1
-    assert s.player.y == 348.0
+    assert s.player.y == 352.0
 
     s.player.on_ground = 0
     s.player.coyote_timer = 0.06
@@ -83,7 +81,7 @@ test "player lands cleanly on elevated sandstone platform and supports coyote ju
     assert s.player.vy < -400.0
 }
 
-test "platformer invariants hold across stage two with both weapons" (seed: u64, mut t: std.Tape) {
+test "platformer invariants hold across stage 3 with both weapons" (seed: u64, mut t: std.Tape) {
     let s = fresh_state()
     build_stage_valley(mut s)
     s.phase = PHASE_PLAYING

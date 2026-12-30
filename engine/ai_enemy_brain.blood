@@ -1,0 +1,463 @@
+namespace deserto
+
+pub const GRAVITY_ENEMY: f32 = 1520.0
+pub const ENEMY_JUMP_GAP_VY: f32 = -530.0
+pub const ENEMY_JUMP_UP_VY: f32 = -595.0
+pub const LION_JUMP_UP_VY: f32 = -640.0
+pub const BEAR_JUMP_UP_VY: f32 = -555.0
+
+priv fn abs_f(v: f32) -> f32 {
+    if v < 0.0 { -v } else { v }
+}
+
+// Returns true if there is an active platform directly supporting (x, y).
+pub fn platform_under(s: GameState, x: f32, y: f32) -> bool {
+    for i in 0..s.platform_count.to_u64() {
+        let p = s.platforms[i]
+        if p.w > 0.0 && x >= p.x + 2.0 && x <= p.x + p.w - 2.0 {
+            if abs_f(p.y - y) <= 10.0 {
+                return true
+            }
+        }
+    }
+    false
+}
+
+// Scans forward for a jumpable landing platform across a gap.
+pub fn can_jump_gap(s: GameState, x: f32, y: f32, dir: f32) -> bool {
+    let ahead_x = x + dir * 24.0
+    if platform_under(s, ahead_x, y) {
+        return false
+    }
+    for i in 0..s.platform_count.to_u64() {
+        let p = s.platforms[i]
+        if p.w > 0.0 {
+            let probe_x: f32 = if dir > 0.0 { p.x + 12.0 } else { p.x + p.w - 12.0 }
+            let delta_x = (probe_x - x) * dir
+            if delta_x >= 32.0 && delta_x <= 185.0 && abs_f(p.y - y) <= 72.0 {
+                return true
+            }
+        }
+    }
+    false
+}
+
+// Returns true if David is vertically above (within ~1.5x enemy height) and reachable.
+pub fn should_jump_up(s: GameState, i: u64) -> bool {
+    let e = s.enemies[i]
+    if e.on_ground == 0 || e.jump_cd > 0.0 {
+        return false
+    }
+    let dy = e.y - s.player.y
+    let adx = abs_f(s.player.x - e.x)
+    if dy >= 28.0 && dy <= 118.0 && adx < 240.0 {
+        return true
+    }
+    false
+}
+
+// Applies gravity, integrates motion, and resolves landing onto active platforms.
+pub fn step_enemy_physics(mut s: GameState, i: u64, dt: f32) {
+    if s.enemies[i].jump_cd > 0.0 {
+        s.enemies[i].jump_cd = std.f32.max(0.0, s.enemies[i].jump_cd - dt)
+    }
+
+    let prev_y = s.enemies[i].y
+    s.enemies[i].vy = std.f32.min(820.0, s.enemies[i].vy + GRAVITY_ENEMY * dt)
+    let max_x = active_level_width(s) - 24.0
+    s.enemies[i].x = std.f32.clamp(s.enemies[i].x + s.enemies[i].vx * dt, 24.0, max_x)
+    let next_y = prev_y + s.enemies[i].vy * dt
+
+    let landed = false
+    if s.enemies[i].vy >= 0.0 {
+        for pi in 0..s.platform_count.to_u64() {
+            let p = s.platforms[pi]
+            if p.w > 0.0 {
+                let hw = enemy_half_w(s.enemies[i].kind) * 0.65
+                let ox = s.enemies[i].x + hw > p.x && s.enemies[i].x - hw < p.x + p.w
+                if ox && prev_y <= p.y + 10.0 && next_y >= p.y {
+                    next_y = p.y
+                    s.enemies[i].vy = 0.0
+                    landed = true
+                }
+            }
+        }
+    }
+
+    s.enemies[i].y = next_y
+    if landed {
+        s.enemies[i].on_ground = 1
+    } else {
+        s.enemies[i].on_ground = 0
+    }
+
+    if s.enemies[i].y > PIT_Y + 40.0 {
+        s.enemies[i].active = 0
+        s.enemies[i].hp = 0
+        s.defeated_count = s.defeated_count + 1
+    }
+}
+
+priv fn update_archer(mut s: GameState, i: u64, dt: f32) -> u32 {
+    let dx = s.player.x - s.enemies[i].x
+    let dy = s.player.y - s.enemies[i].y
+    let adx = abs_f(dx)
+    let ady = abs_f(dy)
+    let state = s.enemies[i].ai_state
+
+    if state == AI_STAGGER {
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        s.enemies[i].vx = s.enemies[i].vx * std.f32.max(0.0, 1.0 - 7.0 * dt)
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_COOLDOWN
+            s.enemies[i].state_timer = 0.50
+            s.enemies[i].vx = 0.0
+        }
+        return 0
+    }
+
+    if state == AI_TELEGRAPH {
+        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+        s.enemies[i].vx = 0.0
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].state_timer <= 0.0 {
+            let dir = s.enemies[i].facing.to_f32()
+            let dist_vy: f32 = if dy > 45.0 { 70.0 } else if dy < -45.0 { -130.0 } else { -25.0 }
+            let _ = spawn_projectile(
+                mut s,
+                PROJ_ENEMY_JAVELIN,
+                s.enemies[i].x + dir * 20.0,
+                s.enemies[i].y - 34.0,
+                dir * 380.0,
+                dist_vy,
+                9.0,
+                ARCHER_DAMAGE,
+                1.65
+            )
+            s.enemies[i].ai_state = AI_COOLDOWN
+            s.enemies[i].state_timer = 1.25
+        }
+        return 0
+    }
+
+    if state == AI_COOLDOWN {
+        s.enemies[i].vx = 0.0
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_PATROL
+        }
+        return 0
+    }
+
+    // Agile archer repositions or hops away slightly if David closes in
+    if adx < 120.0 && ady < 68.0 && s.enemies[i].on_ground == 1 && s.enemies[i].jump_cd <= 0.0 {
+        let retreat: f32 = if dx >= 0.0 { -1.0 } else { 1.0 }
+        s.enemies[i].vx = retreat * 150.0
+        s.enemies[i].vy = -340.0
+        s.enemies[i].on_ground = 0
+        s.enemies[i].jump_cd = 1.4
+    } else if s.enemies[i].on_ground == 1 {
+        s.enemies[i].vx = 0.0
+    }
+
+    step_enemy_physics(mut s, i, dt)
+
+    if adx < 520.0 && ady < 230.0 {
+        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+        s.enemies[i].ai_state = AI_TELEGRAPH
+        s.enemies[i].state_timer = 0.44
+        s.enemies[i].vx = 0.0
+    }
+    0
+}
+
+priv fn update_beast(mut s: GameState, i: u64, dt: f32, is_lion: bool) -> u32 {
+    let dx = s.player.x - s.enemies[i].x
+    let dy = s.player.y - s.enemies[i].y
+    let adx = abs_f(dx)
+    let ady = abs_f(dy)
+    let events: u32 = 0
+    let state = s.enemies[i].ai_state
+
+    let aggro: f32 = if is_lion { 460.0 } else { 410.0 }
+    let speed: f32 = if is_lion { 188.0 } else { 126.0 }
+    let pounce_spd: f32 = if is_lion { 355.0 } else { 245.0 }
+    let dmg = if is_lion { LION_DAMAGE } else { BEAR_DAMAGE }
+    let reach_x: f32 = if is_lion { 68.0 } else { 78.0 }
+    let reach_y: f32 = if is_lion { 58.0 } else { 68.0 }
+
+    if state == AI_STAGGER {
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        s.enemies[i].vx = s.enemies[i].vx * std.f32.max(0.0, 1.0 - 6.5 * dt)
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_COOLDOWN
+            s.enemies[i].state_timer = 0.25
+        }
+        return 0
+    }
+
+    if state == AI_TELEGRAPH {
+        s.enemies[i].vx = 0.0
+        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].state_timer <= 0.0 {
+            let dir = s.enemies[i].facing.to_f32()
+            s.enemies[i].did_hit = 0
+            if is_lion || adx > 135.0 || dy < -28.0 {
+                s.enemies[i].ai_state = AI_LEAP
+                s.enemies[i].state_timer = 0.72
+                s.enemies[i].vx = dir * pounce_spd
+                s.enemies[i].vy = if is_lion { LION_JUMP_UP_VY * 0.80 } else { BEAR_JUMP_UP_VY * 0.78 }
+                s.enemies[i].on_ground = 0
+            } else {
+                s.enemies[i].ai_state = AI_ATTACK
+                s.enemies[i].state_timer = 0.30
+                s.enemies[i].vx = dir * pounce_spd
+            }
+        }
+        return 0
+    }
+
+    if state == AI_LEAP {
+        let was_air = s.enemies[i].on_ground == 0
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].did_hit == 0 && adx < reach_x && ady < reach_y {
+            s.enemies[i].did_hit = 1
+            events = events | apply_player_damage(mut s, dmg, s.enemies[i].x)
+        }
+        if (was_air && s.enemies[i].on_ground == 1) || s.enemies[i].state_timer <= 0.0 {
+            // Bear creates a short ground tremor shockwave when landing
+            if !is_lion && s.enemies[i].on_ground == 1 {
+                let dir = s.enemies[i].facing.to_f32()
+                let _ = spawn_projectile(
+                    mut s,
+                    PROJ_BOSS_WAVE,
+                    s.enemies[i].x + dir * 24.0,
+                    s.enemies[i].y - 14.0,
+                    dir * 260.0,
+                    0.0,
+                    15.0,
+                    16,
+                    0.75
+                )
+                events = events | EVENT_BOSS_SLAM
+            }
+            s.enemies[i].ai_state = AI_COOLDOWN
+            s.enemies[i].state_timer = if is_lion { 0.45 } else { 0.72 }
+            s.enemies[i].vx = 0.0
+        }
+        return events
+    }
+
+    if state == AI_ATTACK {
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].did_hit == 0 && adx < reach_x && ady < reach_y {
+            s.enemies[i].did_hit = 1
+            events = events | apply_player_damage(mut s, dmg, s.enemies[i].x)
+        }
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_COOLDOWN
+            s.enemies[i].state_timer = if is_lion { 0.48 } else { 0.68 }
+            s.enemies[i].vx = 0.0
+        }
+        return events
+    }
+
+    if state == AI_COOLDOWN {
+        s.enemies[i].vx = 0.0
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_PATROL
+        }
+        return 0
+    }
+
+    // Patrol & smart leaping pursuit
+    if adx < aggro && ady < 200.0 {
+        let dir: f32 = if dx >= 0.0 { 1.0 } else { -1.0 }
+        s.enemies[i].facing = if dir > 0.0 { 1 } else { -1 }
+        if adx < (if is_lion { 195.0 } else { 150.0 }) && ady < 110.0 {
+            s.enemies[i].ai_state = AI_TELEGRAPH
+            s.enemies[i].state_timer = if is_lion { 0.40 } else { 0.45 }
+            s.enemies[i].vx = 0.0
+        } else {
+            s.enemies[i].vx = dir * speed
+            if should_jump_up(s, i) {
+                s.enemies[i].vy = if is_lion { LION_JUMP_UP_VY } else { BEAR_JUMP_UP_VY }
+                s.enemies[i].on_ground = 0
+                s.enemies[i].jump_cd = 0.80
+            } else if s.enemies[i].on_ground == 1 && s.enemies[i].jump_cd <= 0.0 && can_jump_gap(s, s.enemies[i].x, s.enemies[i].y, dir) {
+                s.enemies[i].vy = ENEMY_JUMP_GAP_VY
+                s.enemies[i].on_ground = 0
+                s.enemies[i].jump_cd = 0.72
+            }
+        }
+    } else {
+        let dir = s.enemies[i].facing.to_f32()
+        s.enemies[i].vx = dir * (speed * 0.45)
+        if s.enemies[i].x <= s.enemies[i].patrol_min {
+            s.enemies[i].facing = 1
+        } else if s.enemies[i].x >= s.enemies[i].patrol_max {
+            s.enemies[i].facing = -1
+        }
+    }
+    step_enemy_physics(mut s, i, dt)
+    events
+}
+
+priv fn update_melee_soldier(mut s: GameState, i: u64, dt: f32) -> u32 {
+    let px = s.player.x
+    let py = s.player.y
+    let dx = px - s.enemies[i].x
+    let dy = py - s.enemies[i].y
+    let adx = abs_f(dx)
+    let ady = abs_f(dy)
+    let is_shield = s.enemies[i].kind == ENEMY_SHIELD
+    let aggro_range: f32 = if is_shield { 290.0 } else { 320.0 }
+    let attack_range: f32 = if is_shield { 64.0 } else { 72.0 }
+    let pursue_spd: f32 = if is_shield { 92.0 } else { 136.0 }
+    let patrol_spd: f32 = if is_shield { 50.0 } else { 82.0 }
+    let events: u32 = 0
+
+    let state = s.enemies[i].ai_state
+    if state == AI_STAGGER {
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        s.enemies[i].vx = s.enemies[i].vx * std.f32.max(0.0, 1.0 - 7.5 * dt)
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_COOLDOWN
+            s.enemies[i].state_timer = 0.24
+            s.enemies[i].vx = 0.0
+        }
+        return 0
+    }
+
+    if state == AI_TELEGRAPH {
+        s.enemies[i].vx = 0.0
+        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_ATTACK
+            s.enemies[i].state_timer = 0.24
+            s.enemies[i].did_hit = 0
+            s.enemies[i].vx = s.enemies[i].facing.to_f32() * (if is_shield { 135.0 } else { 188.0 })
+        }
+        return 0
+    }
+
+    if state == AI_ATTACK {
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].did_hit == 0 && adx < attack_range && ady < 52.0 {
+            s.enemies[i].did_hit = 1
+            let dmg = if is_shield { SHIELD_ENEMY_DAMAGE } else { SOLDIER_DAMAGE }
+            events = events | apply_player_damage(mut s, dmg, s.enemies[i].x)
+        }
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_COOLDOWN
+            s.enemies[i].state_timer = if is_shield { 0.80 } else { 0.58 }
+            s.enemies[i].vx = 0.0
+        }
+        return events
+    }
+
+    if state == AI_COOLDOWN {
+        s.enemies[i].vx = 0.0
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        step_enemy_physics(mut s, i, dt)
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_PATROL
+        }
+        return 0
+    }
+
+    // AI_PATROL with smart vertical pursuit & gap jumping
+    if adx < aggro_range && ady < 165.0 {
+        let dir: f32 = if dx >= 0.0 { 1.0 } else { -1.0 }
+        s.enemies[i].facing = if dir > 0.0 { 1 } else { -1 }
+
+        if adx < attack_range && ady < 48.0 {
+            s.enemies[i].ai_state = AI_TELEGRAPH
+            s.enemies[i].state_timer = if is_shield { 0.44 } else { 0.40 }
+            s.enemies[i].vx = 0.0
+        } else {
+            // Vertical jump toward David on elevated ledge (~1.5x enemy height)
+            if should_jump_up(s, i) {
+                s.enemies[i].vy = ENEMY_JUMP_UP_VY
+                s.enemies[i].vx = dir * pursue_spd
+                s.enemies[i].on_ground = 0
+                s.enemies[i].jump_cd = 0.85
+            } else if s.enemies[i].on_ground == 1 && s.enemies[i].jump_cd <= 0.0 && can_jump_gap(s, s.enemies[i].x, s.enemies[i].y, dir) {
+                // Gap jump instead of stalling at edge
+                s.enemies[i].vy = ENEMY_JUMP_GAP_VY
+                s.enemies[i].vx = dir * (pursue_spd * 1.15)
+                s.enemies[i].on_ground = 0
+                s.enemies[i].jump_cd = 0.75
+            } else {
+                // Avoid walking blindly off a cliff with no landing
+                let ahead_ok = platform_under(s, s.enemies[i].x + dir * 24.0, s.enemies[i].y)
+                if s.enemies[i].on_ground == 1 && !ahead_ok {
+                    s.enemies[i].vx = 0.0
+                } else {
+                    s.enemies[i].vx = dir * pursue_spd
+                }
+            }
+        }
+    } else {
+        let dir = s.enemies[i].facing.to_f32()
+        let next_x = s.enemies[i].x + dir * patrol_spd * dt
+        if next_x <= s.enemies[i].patrol_min {
+            s.enemies[i].facing = 1
+            s.enemies[i].vx = patrol_spd
+        } else if next_x >= s.enemies[i].patrol_max {
+            s.enemies[i].facing = -1
+            s.enemies[i].vx = -patrol_spd
+        } else {
+            let ahead_ok = platform_under(s, s.enemies[i].x + dir * 20.0, s.enemies[i].y)
+            if s.enemies[i].on_ground == 1 && !ahead_ok {
+                s.enemies[i].facing = -s.enemies[i].facing
+                s.enemies[i].vx = s.enemies[i].facing.to_f32() * patrol_spd
+            } else {
+                s.enemies[i].vx = dir * patrol_spd
+            }
+        }
+    }
+    step_enemy_physics(mut s, i, dt)
+    events
+}
+
+pub fn update_enemies(mut s: GameState, dt: f32) -> u32 {
+    let events: u32 = 0
+
+    for i in 0..MAX_ENEMIES {
+        if s.enemies[i].active == 1 {
+            if s.enemies[i].hit_flash > 0.0 {
+                s.enemies[i].hit_flash = std.f32.max(0.0, s.enemies[i].hit_flash - dt)
+            }
+
+            let kind = s.enemies[i].kind
+            if kind == ENEMY_ARCHER {
+                events = events | update_archer(mut s, i, dt)
+            } else if kind == ENEMY_GOLIATH {
+                events = events | update_goliath(mut s, i, dt)
+            } else if kind == ENEMY_BEAR {
+                events = events | update_beast(mut s, i, dt, false)
+            } else if kind == ENEMY_LION {
+                events = events | update_beast(mut s, i, dt, true)
+            } else {
+                events = events | update_melee_soldier(mut s, i, dt)
+            }
+        }
+    }
+
+    events
+}

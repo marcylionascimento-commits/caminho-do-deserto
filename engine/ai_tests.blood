@@ -1,0 +1,100 @@
+namespace deserto
+
+test "enemy jumps across a ground gap when chasing David instead of stalling at edge" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.stage_id = STAGE_BETHLEHEM
+    add_platform(mut s, 0.0, GROUND_Y, 400.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 515.0, GROUND_Y, 400.0, 180.0, PLAT_GROUND)
+    add_enemy(mut s, ENEMY_LANCER, 372.0, GROUND_Y, 100.0, 800.0)
+    s.player.x = 610.0
+    s.player.y = GROUND_Y
+
+    assert can_jump_gap(s, 378.0, GROUND_Y, 1.0)
+
+    let jumped = false
+    for _ in 0..25 {
+        let _ = update_enemies(mut s, 1.0 / 60.0)
+        if s.enemies[0].vy < -100.0 && s.enemies[0].on_ground == 0 {
+            jumped = true
+        }
+    }
+    assert jumped
+    assert s.enemies[0].x > 395.0
+}
+
+test "enemy leaps vertically to pursue David on elevated platform" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.stage_id = STAGE_BETHLEHEM
+    add_platform(mut s, 0.0, GROUND_Y, 900.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 260.0, 344.0, 180.0, 26.0, PLAT_LEDGE)
+    add_enemy(mut s, ENEMY_LANCER, 240.0, GROUND_Y, 100.0, 600.0)
+    s.player.x = 340.0
+    s.player.y = 344.0
+
+    assert should_jump_up(s, 0)
+    let _ = update_enemies(mut s, 1.0 / 60.0)
+    assert s.enemies[0].vy < -400.0
+    assert s.enemies[0].on_ground == 0
+}
+
+test "enemy telegraphs for 0.4s before entering attack state" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.stage_id = STAGE_BETHLEHEM
+    add_platform(mut s, 0.0, GROUND_Y, 900.0, 180.0, PLAT_GROUND)
+    add_enemy(mut s, ENEMY_LANCER, 400.0, GROUND_Y, 200.0, 600.0)
+    s.player.x = 452.0
+    s.player.y = GROUND_Y
+
+    let _ = update_enemies(mut s, 1.0 / 60.0)
+    assert s.enemies[0].ai_state == AI_TELEGRAPH
+    assert s.enemies[0].state_timer >= 0.35
+
+    // Advance 0.25s: still telegraphing, hasn't attacked yet
+    for _ in 0..15 {
+        let _ = update_enemies(mut s, 1.0 / 60.0)
+    }
+    assert s.enemies[0].ai_state == AI_TELEGRAPH
+
+    // Advance another 0.25s: transitions cleanly into AI_ATTACK
+    for _ in 0..15 {
+        let _ = update_enemies(mut s, 1.0 / 60.0)
+    }
+    assert s.enemies[0].ai_state == AI_ATTACK
+}
+
+test "bear and lion mini-bosses exist in stage 1 acts 2 and 3 and leap toward David" {
+    let s = fresh_state()
+    build_stage_one(mut s)
+    s.phase = PHASE_PLAYING
+
+    let bear_idx: i32 = -1
+    let lion_idx: i32 = -1
+    for i in 0..s.enemy_count.to_u64() {
+        if s.enemies[i].kind == ENEMY_BEAR {
+            bear_idx = i.to_i32()
+        } else if s.enemies[i].kind == ENEMY_LION {
+            lion_idx = i.to_i32()
+        }
+    }
+    assert bear_idx >= 0
+    assert lion_idx >= 0
+    assert s.enemies[bear_idx.to_u64()].x > s.altars[0].x
+    assert s.enemies[bear_idx.to_u64()].x < s.altars[1].x
+    assert s.enemies[lion_idx.to_u64()].x > s.altars[1].x
+
+    // Trigger Lion crouch telegraph -> leap
+    let li = lion_idx.to_u64()
+    s.player.x = s.enemies[li].x - 160.0
+    s.player.y = GROUND_Y
+    let saw_leap = false
+    for _ in 0..45 {
+        let _ = update_enemies(mut s, 1.0 / 60.0)
+        if s.enemies[li].ai_state == AI_LEAP {
+            saw_leap = true
+        }
+    }
+    assert saw_leap
+}

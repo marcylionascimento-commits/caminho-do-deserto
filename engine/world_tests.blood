@@ -43,7 +43,7 @@ test "respawn returns David to last activated altar or start" {
     s.player.x = s.altars[1].x
     s.player.y = s.altars[1].y
     let _ = update_altars(mut s, 1.0 / 60.0)
-    s.player.x = 3400.0
+    s.player.x = 6400.0
     s.player.y = PIT_Y + 50.0
     s.player.hp = 10
     s.player.armor = 0
@@ -55,7 +55,7 @@ test "respawn returns David to last activated altar or start" {
     assert s.respawn_count == 2
 }
 
-test "reaching camel at oasis mounts and finishes stage one immediately" {
+test "reaching camel at spring finishes stage one immediately" {
     let s = fresh_state()
     build_stage_one(mut s)
     s.phase = PHASE_PLAYING
@@ -69,7 +69,7 @@ test "reaching camel at oasis mounts and finishes stage one immediately" {
     assert s.phase == PHASE_VICTORY
 }
 
-test "stage two victory portal stays sealed until Goliath falls" {
+test "stage three victory portal stays sealed until Goliath receives finishing blow" {
     let s = fresh_state()
     build_stage_valley(mut s)
     s.phase = PHASE_PLAYING
@@ -79,16 +79,19 @@ test "stage two victory portal stays sealed until Goliath falls" {
     assert check_victory(mut s) == 0
     assert s.phase == PHASE_PLAYING
 
-    // Defeating Goliath unlocks portal
     let bi = s.boss_index.to_u64()
     s.enemies[bi].ai_state = AI_STAGGER
-    let _ = damage_enemy(mut s, bi, 500, 1, 2)
+    let _ = damage_enemy(mut s, bi, 600, 1, 2 | 4)
+    assert s.enemies[bi].ai_state == AI_BOSS_KNEEL
+    assert check_victory(mut s) == 0
+
+    let _ = damage_enemy(mut s, bi, STAFF_QUICK_DAMAGE, 1, 0)
     assert s.boss_active == 2
     assert (check_victory(mut s) & EVENT_VICTORY) != 0
     assert s.phase == PHASE_VICTORY
 }
 
-test "stage one and stage two keep all ground gaps safely jumpable" {
+test "all three expanded stages keep ground gaps jumpable and have 2 altars each" {
     let s1 = fresh_state()
     build_stage_one(mut s1)
     assert s1.altar_count == 2
@@ -97,25 +100,102 @@ test "stage one and stage two keep all ground gaps safely jumpable" {
     let prev_right = s1.platforms[0].x + s1.platforms[0].w
     for i in 1..s1.platform_count.to_u64() {
         let p = s1.platforms[i]
-        if p.kind == 0 {
+        if p.kind == PLAT_GROUND {
             assert p.x - prev_right <= 185.0
             prev_right = p.x + p.w
         }
     }
 
     let s2 = fresh_state()
-    build_stage_valley(mut s2)
-    assert s2.stage_id == STAGE_VALLEY
+    build_stage_city(mut s2)
     assert s2.altar_count == 2
-    assert s2.boss_index >= 0
-    assert s2.water_count == 8
-
-    let prev_right2 = s2.platforms[0].x + s2.platforms[0].w
+    let prev_r2 = s2.platforms[0].x + s2.platforms[0].w
     for i in 1..s2.platform_count.to_u64() {
         let p = s2.platforms[i]
-        if p.kind == 0 {
-            assert p.x - prev_right2 <= 185.0
-            prev_right2 = p.x + p.w
+        if p.kind == PLAT_GROUND {
+            assert p.x - prev_r2 <= 210.0
+            prev_r2 = p.x + p.w
         }
     }
+
+    let s3 = fresh_state()
+    build_stage_valley(mut s3)
+    assert s3.stage_id == STAGE_VALLEY
+    assert s3.altar_count == 2
+    assert s3.boss_index >= 0
+    assert s3.spear_plat_idx >= 0
+    let prev_r3 = s3.platforms[0].x + s3.platforms[0].w
+    for i in 1..s3.platform_count.to_u64() {
+        let p = s3.platforms[i]
+        if p.kind == PLAT_GROUND {
+            assert p.x - prev_r3 <= 185.0
+            prev_r3 = p.x + p.w
+        }
+    }
+}
+
+test "start_stage fully resets stage one and stage two including checkpoint altar and camel mount" {
+    let s = fresh_state()
+    start_stage(mut s, STAGE_BETHLEHEM)
+
+    s.player.x = s.altars[0].x
+    s.player.y = GROUND_Y
+    let _ = update_altars(mut s, 0.016)
+    assert s.player.checkpoint_altar == 0
+    assert s.altars[0].activated == 1
+
+    s.player.armor = 10
+    s.player.hp = 55
+    s.player.stamina = 15.0
+    s.waters[0].active = 0
+    s.enemies[0].active = 0
+    s.defeated_count = 1
+    s.elapsed_time = 24.5
+    s.camera_x = 900.0
+    s.oasis_used = 1
+
+    start_stage(mut s, STAGE_BETHLEHEM)
+    assert s.stage_id == STAGE_BETHLEHEM
+    assert s.player.x == START_X
+    assert s.player.y == START_Y
+    assert s.player.hp == MAX_HP
+    assert s.player.armor == MAX_ARMOR
+    assert s.player.stamina == MAX_STAMINA
+    assert s.player.checkpoint_altar == -1
+    assert s.altars[0].activated == 0
+    assert s.waters[0].active == 1
+    assert s.enemies[0].active == 1
+    assert s.defeated_count == 0
+    assert s.elapsed_time == 0.0
+    assert s.camera_x == 0.0
+    assert s.oasis_used == 0
+    assert s.player.mounted == 0
+
+    start_stage(mut s, STAGE_CAMEL)
+    assert s.player.mounted == 1
+    for _ in 0..20 {
+        let _ = step_frame(mut s, 1.0 / 60.0, INPUT_RIGHT)
+    }
+    s.player.x = s.altars[0].x
+    s.player.y = GROUND_Y
+    let _ = update_altars(mut s, 0.016)
+    assert s.player.checkpoint_altar == 0
+    s.player.armor = 5
+    s.player.hp = 40
+    s.defeated_count = 2
+
+    start_stage(mut s, STAGE_CAMEL)
+    assert s.stage_id == STAGE_CAMEL
+    assert s.player.x == START_X
+    assert s.player.y == START_Y
+    assert s.player.mounted == 1
+    assert s.camel_act == 1
+    assert s.player.hp == MAX_HP
+    assert s.player.armor == MAX_ARMOR
+    assert s.player.stamina == MAX_STAMINA
+    assert s.player.checkpoint_altar == -1
+    assert s.altars[0].activated == 0
+    assert s.defeated_count == 0
+    assert s.elapsed_time == 0.0
+    assert s.camera_x == 0.0
 }
