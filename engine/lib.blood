@@ -1,0 +1,111 @@
+namespace deserto
+
+pub const MAX_DT: f32 = 0.05
+
+priv fn clamp_dt(dt: f32) -> f32 {
+    if !std.f32.is_finite(dt) || dt <= 0.0 {
+        0.0
+    } else if dt > MAX_DT {
+        MAX_DT
+    } else {
+        dt
+    }
+}
+
+priv fn update_camera(mut s: GameState, dt: f32) {
+    let look_ahead = s.player.facing.to_f32() * 90.0
+    let target = std.f32.clamp(s.player.x + look_ahead - VIEW_WIDTH * 0.42, 0.0, LEVEL_WIDTH - VIEW_WIDTH)
+    let alpha = std.f32.min(1.0, 6.2 * dt)
+    s.camera_x = s.camera_x + (target - s.camera_x) * alpha
+}
+
+pub fn init_game(mut s: GameState) {
+    s.phase = PHASE_READY
+    s.elapsed_time = 0.0
+    s.world_time = 0.0
+    s.camera_x = 0.0
+    s.hitstop_timer = 0.0
+    s.player = default_player()
+    s.waves = default_waves()
+    build_stage_one(mut s)
+}
+
+pub fn start_game(mut s: GameState) {
+    let keep_world = s.world_time
+    init_game(mut s)
+    s.phase = PHASE_PLAYING
+    s.world_time = keep_world
+}
+
+pub fn step_frame(mut s: GameState, raw_dt: f32, input_flags: u32) -> u32 {
+    let dt = clamp_dt(raw_dt)
+    s.world_time = s.world_time + dt
+
+    if s.phase == PHASE_READY {
+        s.player.run_cycle = s.player.run_cycle + dt * 2.4
+        return 0
+    }
+
+    if s.phase == PHASE_VICTORY {
+        s.player.run_cycle = s.player.run_cycle + dt * 2.8
+        update_camera(mut s, dt)
+        return 0
+    }
+
+    // Hit-stop freezes world motion briefly for crisp melee & special impact feel
+    if s.hitstop_timer > 0.0 {
+        s.hitstop_timer = std.f32.max(0.0, s.hitstop_timer - dt)
+        if s.player.hit_flash > 0.0 {
+            s.player.hit_flash = std.f32.max(0.0, s.player.hit_flash - dt)
+        }
+        return 0
+    }
+
+    s.elapsed_time = s.elapsed_time + dt
+
+    let ev_player = update_player(mut s, dt, input_flags)
+    let ev_sword = check_sword_hits(mut s)
+    let ev_waves = update_waves(mut s, dt)
+    let ev_enemies = update_enemies(mut s, dt)
+    let ev_hazards = check_hazards(mut s)
+    let ev_waters = collect_waters(mut s)
+    let ev_altars = update_altars(mut s, dt)
+    let ev_victory = check_victory(mut s)
+
+    update_camera(mut s, dt)
+
+    ev_player | ev_sword | ev_waves | ev_enemies | ev_hazards | ev_waters | ev_altars | ev_victory
+}
+
+@export("game_state_size")
+pub fn game_state_size() -> u32 {
+    std.mem.size_of<GameState>().to_u32()
+}
+
+@export("game_init")
+pub fn game_init(mut s: GameState) {
+    init_game(mut s)
+}
+
+@export("game_start")
+pub fn game_start(mut s: GameState) {
+    start_game(mut s)
+}
+
+@export("game_step")
+pub fn game_step(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
+    step_frame(mut s, dt, input_flags)
+}
+
+test "game_state_size matches 1832-byte ABI and hitstop pauses simulation cleanly" {
+    assert game_state_size() == 1832
+    assert std.mem.align_of<GameState>() == 4
+
+    let s = fresh_state()
+    start_game(mut s)
+    let start_x = s.player.x
+    s.hitstop_timer = 0.05
+    let _ = step_frame(mut s, 1.0 / 60.0, INPUT_RIGHT)
+    assert s.player.x == start_x
+    assert s.hitstop_timer < 0.05
+}

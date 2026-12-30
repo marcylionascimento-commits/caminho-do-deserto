@@ -1,0 +1,387 @@
+namespace deserto
+
+// Game phases
+pub const PHASE_READY: u32 = 0
+pub const PHASE_PLAYING: u32 = 1
+pub const PHASE_VICTORY: u32 = 2
+
+// Input bitmask from browser host
+pub const INPUT_LEFT: u32 = 1
+pub const INPUT_RIGHT: u32 = 2
+pub const INPUT_JUMP_HELD: u32 = 4
+pub const INPUT_JUMP_PRESSED: u32 = 8
+pub const INPUT_ATTACK_HELD: u32 = 16
+pub const INPUT_ATTACK_PRESSED: u32 = 32
+pub const INPUT_ATTACK_RELEASED: u32 = 64
+
+// Event bitmask returned by step_frame / game_step
+pub const EVENT_JUMP: u32 = 1
+pub const EVENT_LAND: u32 = 2
+pub const EVENT_STEP: u32 = 4
+pub const EVENT_SLASH: u32 = 8
+pub const EVENT_CHARGE_READY: u32 = 16
+pub const EVENT_SPECIAL: u32 = 32
+pub const EVENT_HIT_ENEMY: u32 = 64
+pub const EVENT_ENEMY_KO: u32 = 128
+pub const EVENT_BLOCKED: u32 = 256
+pub const EVENT_PLAYER_HIT: u32 = 512
+pub const EVENT_ARMOR_BREAK: u32 = 1024
+pub const EVENT_WATER: u32 = 2048
+pub const EVENT_ALTAR: u32 = 4096
+pub const EVENT_RESPAWN: u32 = 8192
+pub const EVENT_VICTORY: u32 = 16384
+
+// Modular weapon IDs (WEAPON_SLING reserved for next milestone)
+pub const WEAPON_SWORD: u32 = 0
+pub const WEAPON_SLING: u32 = 1
+
+// Player attack states
+pub const ATK_NONE: u32 = 0
+pub const ATK_SLASH: u32 = 1
+pub const ATK_CHARGE: u32 = 2
+pub const ATK_SPECIAL_RELEASE: u32 = 3
+
+// Enemy kinds
+pub const ENEMY_SOLDIER: u32 = 0
+pub const ENEMY_SHIELD: u32 = 1
+
+// Enemy AI states
+pub const AI_PATROL: u32 = 0
+pub const AI_TELEGRAPH: u32 = 1
+pub const AI_ATTACK: u32 = 2
+pub const AI_COOLDOWN: u32 = 3
+pub const AI_STAGGER: u32 = 4
+
+// Projectile / shockwave kinds (PROJ_SLING_STONE reserved for future sling)
+pub const PROJ_ANOINTING_WAVE: u32 = 0
+pub const PROJ_SLING_STONE: u32 = 1
+
+// World dimensions (Y increases downward to match Canvas 2D)
+pub const VIEW_WIDTH: f32 = 960.0
+pub const LEVEL_WIDTH: f32 = 4260.0
+pub const GROUND_Y: f32 = 440.0
+pub const PIT_Y: f32 = 600.0
+pub const START_X: f32 = 120.0
+pub const START_Y: f32 = 440.0
+
+// Player hitbox dimensions (anchor = bottom-center feet)
+pub const PLAYER_HALF_W: f32 = 14.0
+pub const PLAYER_H: f32 = 54.0
+pub const ENEMY_HALF_W: f32 = 16.0
+pub const ENEMY_H: f32 = 54.0
+
+// Combat & resource tuning
+pub const MAX_HP: i32 = 100
+pub const MAX_ARMOR: i32 = 60
+pub const MAX_STAMINA: f32 = 100.0
+pub const STAMINA_REGEN_PER_SEC: f32 = 6.5
+pub const SPECIAL_CHARGE_TIME: f32 = 0.38
+pub const SPECIAL_STAMINA_COST: f32 = 32.0
+pub const SPECIAL_DAMAGE: i32 = 48
+pub const SWORD_QUICK_DAMAGE: i32 = 22
+pub const WATER_STAMINA_RESTORE: f32 = 38.0
+pub const ALTAR_HP_HEAL: i32 = 40
+pub const ALTAR_STAMINA_HEAL: f32 = 50.0
+pub const PLAYER_INVULN_TIME: f32 = 1.05
+pub const HAZARD_DAMAGE: i32 = 20
+pub const SOLDIER_DAMAGE: i32 = 18
+pub const SHIELD_ENEMY_DAMAGE: i32 = 24
+pub const HITSTOP_HEAVY: f32 = 0.065
+pub const HITSTOP_LIGHT: f32 = 0.032
+
+// Fixed pool capacities
+pub const MAX_PLATFORMS: u64 = 24
+pub const MAX_HAZARDS: u64 = 6
+pub const MAX_ALTARS: u64 = 3
+pub const MAX_WATERS: u64 = 10
+pub const MAX_ENEMIES: u64 = 12
+pub const MAX_WAVES: u64 = 4
+
+// 20 bytes
+@repr(C) @derive(Copy)
+pub struct Platform {
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub kind: u32
+}
+
+// 20 bytes
+@repr(C) @derive(Copy)
+pub struct Hazard {
+    pub active: u32
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+}
+
+// 24 bytes
+@repr(C) @derive(Copy)
+pub struct Altar {
+    pub active: u32
+    pub x: f32
+    pub y: f32
+    pub activated: u32
+    pub heal_used: u32
+    pub glow_timer: f32
+}
+
+// 16 bytes
+@repr(C) @derive(Copy)
+pub struct WaterPickup {
+    pub active: u32
+    pub x: f32
+    pub y: f32
+    pub bob_phase: f32
+}
+
+// 56 bytes
+@repr(C) @derive(Copy)
+pub struct Enemy {
+    pub active: u32
+    pub kind: u32
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub facing: i32
+    pub patrol_min: f32
+    pub patrol_max: f32
+    pub hp: i32
+    pub max_hp: i32
+    pub ai_state: u32
+    pub state_timer: f32
+    pub hit_flash: f32
+    pub did_hit: u32
+}
+
+// 36 bytes
+@repr(C) @derive(Copy)
+pub struct Shockwave {
+    pub active: u32
+    pub kind: u32
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub radius: f32
+    pub damage: i32
+    pub life: f32
+    pub hit_mask: u32
+}
+
+// 120 bytes (30 x 4B)
+@repr(C)
+pub struct Player {
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    pub facing: i32
+    pub on_ground: u32
+    pub coyote_timer: f32
+    pub jump_buffer: f32
+    pub hp: i32
+    pub max_hp: i32
+    pub armor: i32
+    pub max_armor: i32
+    pub stamina: f32
+    pub max_stamina: f32
+    pub invuln_timer: f32
+    pub hit_flash: f32
+    pub weapon_kind: u32
+    pub attack_state: u32
+    pub attack_timer: f32
+    pub charge_time: f32
+    pub swing_hit_mask: u32
+    pub squash_x: f32
+    pub squash_y: f32
+    pub run_cycle: f32
+    pub step_accum: f32
+    pub checkpoint_x: f32
+    pub checkpoint_y: f32
+    pub checkpoint_altar: i32
+    pub knockback_timer: f32
+    pub charge_notified: u32
+}
+
+// Flat ABI snapshot shared with browser host (exact 1832 bytes, 4-byte aligned)
+@repr(C)
+pub struct GameState {
+    pub phase: u32                    // 0
+    pub elapsed_time: f32             // 4
+    pub world_time: f32               // 8
+    pub camera_x: f32                 // 12
+    pub hitstop_timer: f32            // 16
+    pub defeated_count: u32           // 20
+    pub total_enemies: u32            // 24
+    pub respawn_count: u32            // 28
+    pub altar_toast_timer: f32        // 32
+    pub goal_x: f32                   // 36
+    pub goal_y: f32                   // 40
+    pub platform_count: u32           // 44
+    pub hazard_count: u32             // 48
+    pub altar_count: u32              // 52
+    pub water_count: u32              // 56
+    pub enemy_count: u32              // 60
+    pub player: Player                // 64..184
+    pub platforms: [Platform; 24]     // 184..664
+    pub hazards: [Hazard; 6]          // 664..784
+    pub altars: [Altar; 3]            // 784..856
+    pub waters: [WaterPickup; 10]     // 856..1016
+    pub enemies: [Enemy; 12]          // 1016..1688
+    pub waves: [Shockwave; 4]         // 1688..1832
+}
+
+pub fn empty_platform() -> Platform {
+    Platform { x: 0.0, y: 0.0, w: 0.0, h: 0.0, kind: 0 }
+}
+
+pub fn empty_hazard() -> Hazard {
+    Hazard { active: 0, x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+pub fn empty_altar() -> Altar {
+    Altar { active: 0, x: 0.0, y: 0.0, activated: 0, heal_used: 0, glow_timer: 0.0 }
+}
+
+pub fn empty_water() -> WaterPickup {
+    WaterPickup { active: 0, x: 0.0, y: 0.0, bob_phase: 0.0 }
+}
+
+pub fn empty_enemy() -> Enemy {
+    Enemy {
+        active: 0
+        kind: ENEMY_SOLDIER
+        x: 0.0
+        y: 0.0
+        vx: 0.0
+        facing: -1
+        patrol_min: 0.0
+        patrol_max: 0.0
+        hp: 0
+        max_hp: 0
+        ai_state: AI_PATROL
+        state_timer: 0.0
+        hit_flash: 0.0
+        did_hit: 0
+    }
+}
+
+pub fn empty_wave() -> Shockwave {
+    Shockwave {
+        active: 0
+        kind: PROJ_ANOINTING_WAVE
+        x: 0.0
+        y: 0.0
+        vx: 0.0
+        radius: 0.0
+        damage: 0
+        life: 0.0
+        hit_mask: 0
+    }
+}
+
+pub fn default_player() -> Player {
+    Player {
+        x: START_X
+        y: START_Y
+        vx: 0.0
+        vy: 0.0
+        facing: 1
+        on_ground: 1
+        coyote_timer: 0.09
+        jump_buffer: 0.0
+        hp: MAX_HP
+        max_hp: MAX_HP
+        armor: MAX_ARMOR
+        max_armor: MAX_ARMOR
+        stamina: MAX_STAMINA
+        max_stamina: MAX_STAMINA
+        invuln_timer: 0.0
+        hit_flash: 0.0
+        weapon_kind: WEAPON_SWORD
+        attack_state: ATK_NONE
+        attack_timer: 0.0
+        charge_time: 0.0
+        swing_hit_mask: 0
+        squash_x: 1.0
+        squash_y: 1.0
+        run_cycle: 0.0
+        step_accum: 0.0
+        checkpoint_x: START_X
+        checkpoint_y: START_Y
+        checkpoint_altar: -1
+        knockback_timer: 0.0
+        charge_notified: 0
+    }
+}
+
+pub fn default_platforms() -> [Platform; 24] {
+    [
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform()
+    ]
+}
+
+pub fn default_hazards() -> [Hazard; 6] {
+    [
+        empty_hazard(), empty_hazard(), empty_hazard(),
+        empty_hazard(), empty_hazard(), empty_hazard()
+    ]
+}
+
+pub fn default_altars() -> [Altar; 3] {
+    [empty_altar(), empty_altar(), empty_altar()]
+}
+
+pub fn default_waters() -> [WaterPickup; 10] {
+    [
+        empty_water(), empty_water(), empty_water(), empty_water(), empty_water(),
+        empty_water(), empty_water(), empty_water(), empty_water(), empty_water()
+    ]
+}
+
+pub fn default_enemies() -> [Enemy; 12] {
+    [
+        empty_enemy(), empty_enemy(), empty_enemy(), empty_enemy(),
+        empty_enemy(), empty_enemy(), empty_enemy(), empty_enemy(),
+        empty_enemy(), empty_enemy(), empty_enemy(), empty_enemy()
+    ]
+}
+
+pub fn default_waves() -> [Shockwave; 4] {
+    [empty_wave(), empty_wave(), empty_wave(), empty_wave()]
+}
+
+pub fn fresh_state() -> GameState {
+    GameState {
+        phase: PHASE_READY
+        elapsed_time: 0.0
+        world_time: 0.0
+        camera_x: 0.0
+        hitstop_timer: 0.0
+        defeated_count: 0
+        total_enemies: 0
+        respawn_count: 0
+        altar_toast_timer: 0.0
+        goal_x: 4020.0
+        goal_y: GROUND_Y
+        platform_count: 0
+        hazard_count: 0
+        altar_count: 0
+        water_count: 0
+        enemy_count: 0
+        player: default_player()
+        platforms: default_platforms()
+        hazards: default_hazards()
+        altars: default_altars()
+        waters: default_waters()
+        enemies: default_enemies()
+        waves: default_waves()
+    }
+}

@@ -1,0 +1,103 @@
+namespace deserto
+
+pub fn update_enemies(mut s: GameState, dt: f32) -> u32 {
+    let events: u32 = 0
+    let px = s.player.x
+    let py = s.player.y
+
+    for i in 0..MAX_ENEMIES {
+        if s.enemies[i].active == 1 {
+            if s.enemies[i].hit_flash > 0.0 {
+                s.enemies[i].hit_flash = std.f32.max(0.0, s.enemies[i].hit_flash - dt)
+            }
+
+            let dx = px - s.enemies[i].x
+            let dy = py - s.enemies[i].y
+            let adx = if dx < 0.0 { -dx } else { dx }
+            let ady = if dy < 0.0 { -dy } else { dy }
+            let is_shield = s.enemies[i].kind == ENEMY_SHIELD
+            let aggro_range: f32 = if is_shield { 220.0 } else { 185.0 }
+            let attack_range: f32 = if is_shield { 64.0 } else { 58.0 }
+            let patrol_spd: f32 = if is_shield { 46.0 } else { 78.0 }
+
+            let state = s.enemies[i].ai_state
+            if state == AI_STAGGER {
+                s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+                s.enemies[i].vx = s.enemies[i].vx * std.f32.max(0.0, 1.0 - 7.5 * dt)
+                s.enemies[i].x = std.f32.clamp(
+                    s.enemies[i].x + s.enemies[i].vx * dt,
+                    s.enemies[i].patrol_min - 24.0,
+                    s.enemies[i].patrol_max + 24.0
+                )
+                if s.enemies[i].state_timer <= 0.0 {
+                    s.enemies[i].ai_state = AI_COOLDOWN
+                    s.enemies[i].state_timer = 0.25
+                    s.enemies[i].vx = 0.0
+                }
+            } else if state == AI_TELEGRAPH {
+                s.enemies[i].vx = 0.0
+                s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+                s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+                if s.enemies[i].state_timer <= 0.0 {
+                    s.enemies[i].ai_state = AI_ATTACK
+                    s.enemies[i].state_timer = 0.22
+                    s.enemies[i].did_hit = 0
+                    s.enemies[i].vx = s.enemies[i].facing.to_f32() * (if is_shield { 125.0 } else { 170.0 })
+                }
+            } else if state == AI_ATTACK {
+                s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+                s.enemies[i].x = std.f32.clamp(
+                    s.enemies[i].x + s.enemies[i].vx * dt,
+                    s.enemies[i].patrol_min - 18.0,
+                    s.enemies[i].patrol_max + 18.0
+                )
+                if s.enemies[i].did_hit == 0 && adx < attack_range && ady < 52.0 {
+                    s.enemies[i].did_hit = 1
+                    let dmg = if is_shield { SHIELD_ENEMY_DAMAGE } else { SOLDIER_DAMAGE }
+                    events = events | apply_player_damage(mut s, dmg, s.enemies[i].x)
+                }
+                if s.enemies[i].state_timer <= 0.0 {
+                    s.enemies[i].ai_state = AI_COOLDOWN
+                    s.enemies[i].state_timer = if is_shield { 0.85 } else { 0.65 }
+                    s.enemies[i].vx = 0.0
+                }
+            } else if state == AI_COOLDOWN {
+                s.enemies[i].vx = 0.0
+                s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+                if s.enemies[i].state_timer <= 0.0 {
+                    s.enemies[i].ai_state = AI_PATROL
+                }
+            } else {
+                // AI_PATROL: spot David, close distance, or patrol bounds
+                if adx < aggro_range && ady < 76.0 {
+                    s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+                    if adx < attack_range - 6.0 && ady < 48.0 {
+                        s.enemies[i].ai_state = AI_TELEGRAPH
+                        s.enemies[i].state_timer = if is_shield { 0.44 } else { 0.34 }
+                        s.enemies[i].vx = 0.0
+                    } else {
+                        let chase_spd = if is_shield { 56.0 } else { 102.0 }
+                        s.enemies[i].vx = s.enemies[i].facing.to_f32() * chase_spd
+                        s.enemies[i].x = std.f32.clamp(
+                            s.enemies[i].x + s.enemies[i].vx * dt,
+                            s.enemies[i].patrol_min,
+                            s.enemies[i].patrol_max
+                        )
+                    }
+                } else {
+                    s.enemies[i].vx = s.enemies[i].facing.to_f32() * patrol_spd
+                    s.enemies[i].x = s.enemies[i].x + s.enemies[i].vx * dt
+                    if s.enemies[i].x <= s.enemies[i].patrol_min {
+                        s.enemies[i].x = s.enemies[i].patrol_min
+                        s.enemies[i].facing = 1
+                    } else if s.enemies[i].x >= s.enemies[i].patrol_max {
+                        s.enemies[i].x = s.enemies[i].patrol_max
+                        s.enemies[i].facing = -1
+                    }
+                }
+            }
+        }
+    }
+
+    events
+}
