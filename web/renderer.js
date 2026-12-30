@@ -29,7 +29,8 @@
   const MAX_PARTICLES = 140;
   const MAX_MOTES = 36;
 
-  const STAGE_VALLEY = 2;
+  const STAGE_CITY = 2;
+  const STAGE_VALLEY = 3;
   const WEAPON_SLING = 1;
   const ATK_SLASH = 1;
   const ATK_CHARGE = 2;
@@ -172,6 +173,22 @@
       }
     }
 
+    burstGallopDust(x, y) {
+      if (this.reducedMotion) return;
+      for (let i = 0; i < 6; i += 1) {
+        this.spawn(
+          x - 16 + (Math.random() - 0.5) * 34,
+          y - 3,
+          -95 - Math.random() * 120,
+          -26 - Math.random() * 68,
+          4 + Math.random() * 5.5,
+          0.38 + Math.random() * 0.24,
+          i % 2 === 0 ? '#f0c684' : '#c9884c',
+          80
+        );
+      }
+    }
+
     updateEffects(dt, snap) {
       if (this.shakeTime > 0) {
         this.shakeTime = Math.max(0, this.shakeTime - dt);
@@ -254,7 +271,9 @@
       ctx.translate(this.offsetX + sx, this.offsetY + sy);
       ctx.scale(this.viewScale, this.viewScale);
 
+      const isCity = snap.stageId === STAGE_CITY;
       const isValley = snap.stageId === STAGE_VALLEY;
+      const cityArt = window.CaminhoDeserto && window.CaminhoDeserto.AncientCityArt;
       const cam = snap.cameraX;
       const parallax = this.reducedMotion ? 0 : cam;
 
@@ -264,6 +283,8 @@
         this.drawDunes(ctx, parallax * 0.22, 396, 36, '#87332f', '#ba583c', 0.8);
         this.drawPalms(ctx, parallax * 0.26);
         this.drawDunes(ctx, parallax * 0.42, 426, 22, '#a94f35', '#de864b', 2.4);
+      } else if (isCity && cityArt) {
+        cityArt.drawAncientCityParallax(ctx, snap.worldTime, parallax, this.reducedMotion);
       } else {
         this.drawPyramids(ctx, parallax * 0.08);
         this.drawDunes(ctx, parallax * 0.2, 392, 34, '#b85c38', '#cf7745', 0.5);
@@ -274,7 +295,7 @@
       ctx.save();
       ctx.translate(-cam, 0);
 
-      // Subtle shimmering brook inside Stage 2 ravines
+      // Subtle shimmering brook inside Stage 3 ravines
       if (isValley) {
         ctx.fillStyle = 'rgba(72, 159, 176, 0.35)';
         ctx.fillRect(cam - 400, 488, LOGICAL_W + 960, 320);
@@ -283,7 +304,13 @@
       this.drawPlatforms(ctx, snap, cam, isValley);
       this.drawHazards(ctx, snap, cam);
       this.drawAltars(ctx, snap, cam);
-      this.drawGoalCamp(ctx, snap);
+      if (snap.stageId === 1 && cityArt) {
+        cityArt.drawOasis(ctx, snap, cam, this.reducedMotion);
+      } else if (isCity && cityArt) {
+        cityArt.drawIsraelCamp(ctx, snap, this.reducedMotion);
+      } else {
+        this.drawGoalCamp(ctx, snap);
+      }
       this.drawWaters(ctx, snap, cam);
       this.drawEnemies(ctx, snap, cam);
       this.drawDavid(ctx, snap);
@@ -494,7 +521,7 @@
 
         if (p.kind === 0) {
           const isLeftEdge = p.x <= 1;
-          const isRightEdge = p.x + p.w >= 4200;
+          const isRightEdge = p.x + p.w >= (snap.stageId === STAGE_CITY ? 5300 : 4200);
           const drawX = isLeftEdge ? p.x - 360 : p.x;
           const drawW = p.w + (isLeftEdge ? 360 : 0) + (isRightEdge ? 520 : 0);
           const drawH = p.h + 260;
@@ -551,9 +578,14 @@
     }
 
     drawHazards(ctx, snap, cam) {
+      const cityArt = snap.stageId === STAGE_CITY && window.CaminhoDeserto && window.CaminhoDeserto.AncientCityArt;
       for (let i = 0; i < snap.hazardCount; i += 1) {
         const h = snap.hazards[i];
         if (h.active === 0 || h.x + h.w < cam - 320 || h.x > cam + LOGICAL_W + 560) continue;
+        if (cityArt) {
+          cityArt.drawBarricadeHazard(ctx, h);
+          continue;
+        }
         const count = Math.max(3, Math.floor(h.w / 16));
         const step = h.w / count;
         for (let k = 0; k < count; k += 1) {
@@ -940,124 +972,143 @@
       const isSling = p.weaponKind === WEAPON_SLING;
       const chargeNeed = isSling ? 0.34 : 0.38;
       const stamNeed = isSling ? 24 : 32;
-
-      ctx.fillStyle = 'rgba(62, 24, 14, 0.34)';
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y + 2, 17, 4.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-
       const chargePct = p.attackState === ATK_CHARGE ? Math.min(1, p.chargeTime / chargeNeed) : 0;
       const chargeReady = chargePct >= 1 && p.stamina >= stamNeed;
-      if (chargePct > 0.12) {
-        const r = 24 + chargePct * 24 + (chargeReady && !this.reducedMotion ? Math.sin(snap.worldTime * 16) * 4 : 0);
-        const aura = ctx.createRadialGradient(p.x, p.y - 28, 6, p.x, p.y - 28, r);
-        aura.addColorStop(0, chargeReady ? 'rgba(255, 236, 150, 0.74)' : 'rgba(241, 196, 117, 0.32)');
-        aura.addColorStop(1, 'rgba(241, 196, 117, 0)');
-        ctx.fillStyle = aura;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y - 28, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      const cityArt = window.CaminhoDeserto && window.CaminhoDeserto.AncientCityArt;
 
-      const blink = p.invulnTimer > 0 && Math.floor(snap.worldTime * 15) % 2 === 0;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.scale(p.facing * p.squashX, p.squashY);
-      if (blink) ctx.globalAlpha = 0.7;
-
-      const stride = p.onGround === 1 ? Math.sin(p.runCycle) * (Math.abs(p.vx) > 25 ? 9 : 1.2) : 7;
-      const cloakFlow = Math.sin(snap.worldTime * 6.5) * 4 - Math.min(10, Math.abs(p.vx) * 0.035);
-
-      ctx.fillStyle = p.hitFlash > 0 ? '#fff1d6' : '#bf4e2e';
-      ctx.beginPath();
-      ctx.moveTo(-6, -40);
-      ctx.quadraticCurveTo(-22 + cloakFlow * 0.6, -24, -18 + cloakFlow, -7);
-      ctx.lineTo(-4, -12);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = '#3b241d';
-      ctx.lineWidth = 4.8;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-4, -18);
-      ctx.lineTo(-6 - stride, -2);
-      ctx.moveTo(5, -18);
-      ctx.lineTo(7 + stride, -2);
-      ctx.stroke();
-
-      ctx.fillStyle = p.hitFlash > 0 ? '#fff8ea' : '#f4e4c7';
-      ctx.beginPath();
-      ctx.roundRect(-11, -43, 22, 27, 6);
-      ctx.fill();
-
-      ctx.fillStyle = '#d9a452';
-      ctx.fillRect(-11, -26, 22, 4.5);
-
-      ctx.fillStyle = '#c88c63';
-      ctx.beginPath();
-      ctx.arc(1, -49, 9.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#382018';
-      ctx.beginPath();
-      ctx.arc(-1, -52, 9.8, Math.PI * 0.9, Math.PI * 2.05, false);
-      ctx.fill();
-      ctx.fillStyle = '#24130f';
-      ctx.beginPath();
-      ctx.arc(5.5, -49, 1.6, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (isSling) {
-        // Spinning leather sling cord overhead when charging Pedra Ungida
-        const spin = p.attackState === ATK_CHARGE ? snap.worldTime * 22 : -0.6;
-        const handX = 11;
-        const handY = -32;
-        const stoneX = handX + Math.cos(spin) * (p.attackState === ATK_CHARGE ? 20 : 12);
-        const stoneY = handY + Math.sin(spin) * (p.attackState === ATK_CHARGE ? 18 : 10);
-        ctx.strokeStyle = '#6c4228';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(handX, handY);
-        ctx.lineTo(stoneX, stoneY);
-        ctx.stroke();
-        ctx.fillStyle = chargeReady ? '#fff09e' : '#d8c29d';
-        ctx.beginPath();
-        ctx.arc(stoneX, stoneY, chargeReady ? 5.2 : 3.6, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        const swordAngle =
-          p.attackState === ATK_SLASH
-            ? 0.25 - (0.19 - p.attackTimer) * 2.8
-            : p.attackState === ATK_CHARGE
-              ? -1.25
-              : -0.35;
-        ctx.save();
-        ctx.translate(9, -30);
-        ctx.rotate(swordAngle);
-        ctx.fillStyle = chargeReady ? '#fff0ad' : '#e6d4b3';
-        ctx.beginPath();
-        ctx.moveTo(0, -2.6);
-        ctx.lineTo(30, -1.8);
-        ctx.lineTo(36, 0);
-        ctx.lineTo(30, 1.8);
-        ctx.lineTo(0, 2.6);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#b97e38';
-        ctx.fillRect(-2, -6, 4.5, 12);
-        ctx.restore();
-
-        if (p.attackState === ATK_SLASH) {
-          ctx.strokeStyle = 'rgba(255, 240, 190, 0.85)';
-          ctx.lineWidth = 5;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.arc(10, -28, 44, -0.95, 0.72);
-          ctx.stroke();
+      const drawFigure = (c, isMounted) => {
+        if (!isMounted) {
+          c.fillStyle = 'rgba(62, 24, 14, 0.34)';
+          c.beginPath();
+          c.ellipse(p.x, p.y + 2, 17, 4.8, 0, 0, Math.PI * 2);
+          c.fill();
         }
-      }
 
-      ctx.restore();
+        if (chargePct > 0.12) {
+          const ax = isMounted ? 0 : p.x;
+          const ay = isMounted ? -28 : p.y - 28;
+          const r = 24 + chargePct * 24 + (chargeReady && !this.reducedMotion ? Math.sin(snap.worldTime * 16) * 4 : 0);
+          const aura = c.createRadialGradient(ax, ay, 6, ax, ay, r);
+          aura.addColorStop(0, chargeReady ? 'rgba(255, 236, 150, 0.74)' : 'rgba(241, 196, 117, 0.32)');
+          aura.addColorStop(1, 'rgba(241, 196, 117, 0)');
+          c.fillStyle = aura;
+          c.beginPath();
+          c.arc(ax, ay, r, 0, Math.PI * 2);
+          c.fill();
+        }
+
+        const blink = !isMounted && p.invulnTimer > 0 && Math.floor(snap.worldTime * 15) % 2 === 0;
+        c.save();
+        if (!isMounted) {
+          c.translate(p.x, p.y);
+          c.scale(p.facing * p.squashX, p.squashY);
+        }
+        if (blink) c.globalAlpha = 0.7;
+
+        const stride = isMounted ? 4 : (p.onGround === 1 ? Math.sin(p.runCycle) * (Math.abs(p.vx) > 25 ? 9 : 1.2) : 7);
+        const cloakFlow = Math.sin(snap.worldTime * 6.5) * 4 - Math.min(isMounted ? 18 : 10, Math.abs(p.vx) * 0.04);
+
+        c.fillStyle = p.hitFlash > 0 ? '#fff1d6' : '#bf4e2e';
+        c.beginPath();
+        c.moveTo(-6, -40);
+        c.quadraticCurveTo(-22 + cloakFlow * 0.6, -24, -18 + cloakFlow, -7);
+        c.lineTo(-4, -12);
+        c.closePath();
+        c.fill();
+
+        c.strokeStyle = '#3b241d';
+        c.lineWidth = 4.8;
+        c.lineCap = 'round';
+        c.beginPath();
+        if (!isMounted) {
+          c.moveTo(-4, -18);
+          c.lineTo(-6 - stride, -2);
+          c.moveTo(5, -18);
+          c.lineTo(7 + stride, -2);
+        } else {
+          c.moveTo(3, -18);
+          c.lineTo(8 + stride * 0.4, -7);
+        }
+        c.stroke();
+
+        c.fillStyle = p.hitFlash > 0 ? '#fff8ea' : '#f4e4c7';
+        c.beginPath();
+        c.roundRect(-11, -43, 22, 27, 6);
+        c.fill();
+
+        c.fillStyle = '#d9a452';
+        c.fillRect(-11, -26, 22, 4.5);
+
+        c.fillStyle = '#c88c63';
+        c.beginPath();
+        c.arc(1, -49, 9.2, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#382018';
+        c.beginPath();
+        c.arc(-1, -52, 9.8, Math.PI * 0.9, Math.PI * 2.05, false);
+        c.fill();
+        c.fillStyle = '#24130f';
+        c.beginPath();
+        c.arc(5.5, -49, 1.6, 0, Math.PI * 2);
+        c.fill();
+
+        if (isSling) {
+          const spin = p.attackState === ATK_CHARGE ? snap.worldTime * 22 : -0.6;
+          const handX = 11;
+          const handY = -32;
+          const stoneX = handX + Math.cos(spin) * (p.attackState === ATK_CHARGE ? 20 : 12);
+          const stoneY = handY + Math.sin(spin) * (p.attackState === ATK_CHARGE ? 18 : 10);
+          c.strokeStyle = '#6c4228';
+          c.lineWidth = 2.6;
+          c.beginPath();
+          c.moveTo(handX, handY);
+          c.lineTo(stoneX, stoneY);
+          c.stroke();
+          c.fillStyle = chargeReady ? '#fff09e' : '#d8c29d';
+          c.beginPath();
+          c.arc(stoneX, stoneY, chargeReady ? 5.2 : 3.6, 0, Math.PI * 2);
+          c.fill();
+        } else {
+          const swordAngle =
+            p.attackState === ATK_SLASH
+              ? 0.25 - (0.19 - p.attackTimer) * 2.8
+              : p.attackState === ATK_CHARGE
+                ? -1.25
+                : -0.35;
+          c.save();
+          c.translate(9, -30);
+          c.rotate(swordAngle);
+          c.fillStyle = chargeReady ? '#fff0ad' : '#e6d4b3';
+          c.beginPath();
+          c.moveTo(0, -2.6);
+          c.lineTo(30, -1.8);
+          c.lineTo(36, 0);
+          c.lineTo(30, 1.8);
+          c.lineTo(0, 2.6);
+          c.closePath();
+          c.fill();
+          c.fillStyle = '#b97e38';
+          c.fillRect(-2, -6, 4.5, 12);
+          c.restore();
+
+          if (p.attackState === ATK_SLASH) {
+            c.strokeStyle = 'rgba(255, 240, 190, 0.85)';
+            c.lineWidth = 5;
+            c.lineCap = 'round';
+            c.beginPath();
+            c.arc(10, -28, 44, -0.95, 0.72);
+            c.stroke();
+          }
+        }
+
+        c.restore();
+      };
+
+      if (p.mounted === 1 && cityArt) {
+        cityArt.drawMountedDavid(ctx, snap, (c) => drawFigure(c, true));
+      } else {
+        drawFigure(ctx, false);
+      }
     }
 
     drawWaves(ctx, snap) {

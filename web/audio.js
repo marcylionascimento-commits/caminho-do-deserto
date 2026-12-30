@@ -202,6 +202,31 @@
         this.tone('triangle', f, f, 0.52, 0.07, i * 0.11);
       });
     }
+    playCamelStep() {
+      this.brush(0.055, 340 + Math.random() * 90, 0.085);
+      this.tone('sine', 96, 62, 0.07, 0.045);
+    }
+    playMountCamel() {
+      this.brush(0.1, 900, 0.18);
+      this.tone('triangle', 329.63, 493.88, 0.24, 0.065);
+      this.tone('sine', 493.88, 659.25, 0.28, 0.05, 0.07);
+    }
+    playOasisDrink() {
+      this.tone('sine', 523.25, 783.99, 0.22, 0.06);
+      this.tone('sine', 659.25, 987.77, 0.24, 0.055, 0.06);
+      this.tone('sine', 783.99, 1174.66, 0.3, 0.05, 0.12);
+    }
+    playTypewriter() {
+      const now = performance.now();
+      if (this._lastTypeMs && now - this._lastTypeMs < 46) return;
+      this._lastTypeMs = now;
+      this.tone('triangle', 520 + Math.random() * 80, 440, 0.025, 0.018);
+    }
+    playScrollUnroll() {
+      this.brush(0.09, 1450, 0.32);
+      this.tone('sine', 293.66, 293.66, 0.45, 0.045, 0.02);
+      this.tone('sine', 440.0, 440.0, 0.5, 0.04, 0.09);
+    }
   }
 
   window.CaminhoDeserto = window.CaminhoDeserto || {};
