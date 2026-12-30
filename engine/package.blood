@@ -1,0 +1,12 @@
+Package {
+    name: "deserto"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: [
+            "game_state_size",
+            "game_init",
+            "game_start",
+            "game_step"
+        ]
+    }
+}
