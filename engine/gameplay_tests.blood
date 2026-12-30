@@ -23,7 +23,7 @@ test "weapon switch toggles sword and sling and sling fires parabolic stone" {
 
 test "charged sling unleashes straight golden Pedra Ungida" {
     let s = fresh_state()
-    build_stage_two(mut s)
+    build_stage_valley(mut s)
     s.phase = PHASE_PLAYING
     let _ = toggle_weapon(mut s)
 
@@ -40,7 +40,7 @@ test "charged sling unleashes straight golden Pedra Ungida" {
 
 test "archer telegraphs and fires javelin hitting David through armor first" {
     let s = fresh_state()
-    build_stage_two(mut s)
+    build_stage_valley(mut s)
     s.phase = PHASE_PLAYING
     // Place David horizontally aligned with the first archer on ledge
     let ai: u64 = 1
@@ -85,7 +85,7 @@ test "player lands cleanly on elevated sandstone platform and supports coyote ju
 
 test "platformer invariants hold across stage two with both weapons" (seed: u64, mut t: std.Tape) {
     let s = fresh_state()
-    build_stage_two(mut s)
+    build_stage_valley(mut s)
     s.phase = PHASE_PLAYING
     let _ = seed
 

@@ -154,7 +154,7 @@ test "shield enemy blocks frontal quick slash but breaks on special or rear hit"
 
 test "anointed stone stuns Goliath and opens 1.5x critical sword window" {
     let s = fresh_state()
-    build_stage_two(mut s)
+    build_stage_valley(mut s)
     s.phase = PHASE_PLAYING
     let bi = s.boss_index.to_u64()
 
@@ -177,13 +177,13 @@ test "anointed stone stuns Goliath and opens 1.5x critical sword window" {
     assert s.enemies[bi].hp == hp_after_stone - 33
 }
 
-test "GameState matches 2024-byte flat ABI contract" {
+test "GameState matches 2048-byte flat ABI contract" {
     assert std.mem.size_of<Platform>() == 20
     assert std.mem.size_of<Hazard>() == 20
     assert std.mem.size_of<Altar>() == 24
     assert std.mem.size_of<WaterPickup>() == 16
     assert std.mem.size_of<Enemy>() == 56
     assert std.mem.size_of<Shockwave>() == 40
-    assert std.mem.size_of<Player>() == 120
-    assert std.mem.size_of<GameState>() == 2024
+    assert std.mem.size_of<Player>() == 132
+    assert std.mem.size_of<GameState>() == 2048
 }

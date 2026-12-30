@@ -88,6 +88,9 @@ priv fn clear_world(mut s: GameState) {
     s.boss_index = -1
     s.boss_active = 0
     s.arena_lock_x = 0.0
+    s.oasis_x = 0.0
+    s.oasis_used = 0
+    s.camel_x = 0.0
     s.platforms = default_platforms()
     s.hazards = default_hazards()
     s.altars = default_altars()
@@ -96,10 +99,12 @@ priv fn clear_world(mut s: GameState) {
     s.waves = default_waves()
 }
 
-// Hand-crafted Stage 1: "Caminho do Deserto" (~4260 px)
+// Hand-crafted Stage 1: "Caminho do Deserto" (~4260 px) ending at the Oasis & resting Camel
 pub fn build_stage_one(mut s: GameState) {
     clear_world(mut s)
     s.stage_id = STAGE_DESERT
+    s.oasis_x = 3840.0
+    s.camel_x = 4020.0
     s.goal_x = 4020.0
     s.goal_y = GROUND_Y
 
@@ -140,12 +145,65 @@ pub fn build_stage_one(mut s: GameState) {
     add_enemy(mut s, ENEMY_SHIELD, 2140.0, GROUND_Y, 1980.0, 2290.0)
     add_enemy(mut s, ENEMY_SOLDIER, 2390.0, GROUND_Y, 2290.0, 2490.0)
     add_enemy(mut s, ENEMY_SOLDIER, 3130.0, GROUND_Y, 3045.0, 3220.0)
-    add_enemy(mut s, ENEMY_SHIELD, 3660.0, GROUND_Y, 3555.0, 3760.0)
-    add_enemy(mut s, ENEMY_SOLDIER, 3825.0, GROUND_Y, 3710.0, 3920.0)
+    add_enemy(mut s, ENEMY_SHIELD, 3620.0, GROUND_Y, 3525.0, 3705.0)
+    add_enemy(mut s, ENEMY_SOLDIER, 3745.0, GROUND_Y, 3640.0, 3790.0)
 }
 
-// Hand-crafted Stage 2: "Vale de Elá" (~4320 px) culminating in the Goliath boss battle
-pub fn build_stage_two(mut s: GameState) {
+// Hand-crafted Stage 2: "A Mensagem ao Exercito de Israel" (Ancient City Camel Ride, ~5400 px)
+pub fn build_stage_city(mut s: GameState) {
+    clear_world(mut s)
+    s.stage_id = STAGE_CITY
+    s.goal_x = 5160.0
+    s.goal_y = GROUND_Y
+    let _ = mount_camel(mut s)
+
+    // 5 wide city road segments with moat/ravine gaps (155..195 px, ideal for camel leap)
+    add_platform(mut s, 0.0, GROUND_Y, 1120.0, 180.0, 0)
+    add_platform(mut s, 1280.0, GROUND_Y, 980.0, 180.0, 0)
+    add_platform(mut s, 2445.0, GROUND_Y, 975.0, 180.0, 0)
+    add_platform(mut s, 3600.0, GROUND_Y, 880.0, 180.0, 0)
+    add_platform(mut s, 4660.0, GROUND_Y, 740.0, 180.0, 0)
+
+    // 5 elevated sandstone wall ledges for archers & jump arcs
+    add_platform(mut s, 740.0, 304.0, 180.0, 26.0, 1)
+    add_platform(mut s, 1690.0, 318.0, 150.0, 26.0, 1)
+    add_platform(mut s, 2890.0, 296.0, 185.0, 26.0, 1)
+    add_platform(mut s, 3770.0, 314.0, 155.0, 26.0, 1)
+    add_platform(mut s, 4255.0, 310.0, 145.0, 26.0, 1)
+
+    // 5 city wooden/iron barricades (rendered as barricades in Stage 2)
+    add_hazard(mut s, 660.0, GROUND_Y - 24.0, 68.0, 24.0)
+    add_hazard(mut s, 1580.0, GROUND_Y - 24.0, 72.0, 24.0)
+    add_hazard(mut s, 2780.0, GROUND_Y - 24.0, 74.0, 24.0)
+    add_hazard(mut s, 3940.0, GROUND_Y - 24.0, 68.0, 24.0)
+    add_hazard(mut s, 4820.0, GROUND_Y - 24.0, 64.0, 24.0)
+
+    // 2 Stone Altars along the city avenue
+    add_altar(mut s, 1860.0, GROUND_Y)
+    add_altar(mut s, 3690.0, GROUND_Y)
+
+    // 7 Water jars placed along jump arcs & straightaways
+    add_water(mut s, 510.0, GROUND_Y - 34.0, 0.3)
+    add_water(mut s, 1200.0, 330.0, 1.1)
+    add_water(mut s, 2350.0, 325.0, 2.0)
+    add_water(mut s, 2990.0, GROUND_Y - 34.0, 2.9)
+    add_water(mut s, 3510.0, 325.0, 3.8)
+    add_water(mut s, 4180.0, GROUND_Y - 34.0, 4.7)
+    add_water(mut s, 4570.0, 330.0, 5.5)
+
+    // 8 Philistine ambush enemies patrolling walls and gates
+    add_enemy(mut s, ENEMY_SOLDIER, 860.0, GROUND_Y, 760.0, 990.0)
+    add_enemy(mut s, ENEMY_ARCHER, 830.0, 304.0, 765.0, 895.0)
+    add_enemy(mut s, ENEMY_SHIELD, 1435.0, GROUND_Y, 1320.0, 1540.0)
+    add_enemy(mut s, ENEMY_SOLDIER, 2090.0, GROUND_Y, 1950.0, 2220.0)
+    add_enemy(mut s, ENEMY_SHIELD, 2610.0, GROUND_Y, 2480.0, 2730.0)
+    add_enemy(mut s, ENEMY_ARCHER, 2980.0, 296.0, 2915.0, 3045.0)
+    add_enemy(mut s, ENEMY_SOLDIER, 3240.0, GROUND_Y, 3100.0, 3370.0)
+    add_enemy(mut s, ENEMY_SHIELD, 4110.0, GROUND_Y, 4035.0, 4240.0)
+}
+
+// Hand-crafted Stage 3: "Vale de Elá" (~4320 px) culminating in the Goliath boss battle
+pub fn build_stage_valley(mut s: GameState) {
     clear_world(mut s)
     s.stage_id = STAGE_VALLEY
     s.goal_x = 4100.0
@@ -222,6 +280,7 @@ pub fn respawn_at_checkpoint(mut s: GameState) -> u32 {
     s.player.charge_notified = 0
     s.player.squash_x = 1.0
     s.player.squash_y = 1.0
+    s.player.mounted = if s.stage_id == STAGE_CITY { 1 } else { 0 }
     s.waves = default_waves()
 
     // Reset Goliath arena cleanly if David falls during the boss fight
@@ -290,7 +349,11 @@ pub fn check_victory(mut s: GameState) -> u32 {
     if s.phase != PHASE_PLAYING {
         return 0
     }
-    // Stage 2 victory portal unlocks only after Goliath is defeated
+    // Stage 1 completes via mounting the resting Camel at the Oasis
+    if s.stage_id == STAGE_DESERT {
+        return 0
+    }
+    // Stage 3 victory portal unlocks only after Goliath is defeated
     if s.boss_index >= 0 && s.boss_active != 2 {
         return 0
     }

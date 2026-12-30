@@ -55,21 +55,23 @@ test "respawn returns David to last activated altar or start" {
     assert s.respawn_count == 2
 }
 
-test "reaching victory portal finishes stage one immediately" {
+test "reaching camel at oasis mounts and finishes stage one immediately" {
     let s = fresh_state()
     build_stage_one(mut s)
     s.phase = PHASE_PLAYING
-    s.player.x = s.goal_x - 10.0
+    s.player.x = s.camel_x - 10.0
     s.player.y = s.goal_y
 
-    let ev = check_victory(mut s)
+    let ev = update_oasis_and_camel(mut s, 1.0 / 60.0, 0)
     assert (ev & EVENT_VICTORY) != 0
+    assert (ev & EVENT_MOUNT_CAMEL) != 0
+    assert s.player.mounted == 1
     assert s.phase == PHASE_VICTORY
 }
 
 test "stage two victory portal stays sealed until Goliath falls" {
     let s = fresh_state()
-    build_stage_two(mut s)
+    build_stage_valley(mut s)
     s.phase = PHASE_PLAYING
     s.player.x = s.goal_x
     s.player.y = s.goal_y
@@ -102,7 +104,7 @@ test "stage one and stage two keep all ground gaps safely jumpable" {
     }
 
     let s2 = fresh_state()
-    build_stage_two(mut s2)
+    build_stage_valley(mut s2)
     assert s2.stage_id == STAGE_VALLEY
     assert s2.altar_count == 2
     assert s2.boss_index >= 0

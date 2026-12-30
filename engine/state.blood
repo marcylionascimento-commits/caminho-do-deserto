@@ -7,7 +7,8 @@ pub const PHASE_VICTORY: u32 = 2
 
 // Stage IDs
 pub const STAGE_DESERT: u32 = 1
-pub const STAGE_VALLEY: u32 = 2
+pub const STAGE_CITY: u32 = 2
+pub const STAGE_VALLEY: u32 = 3
 
 // Input bitmask from browser host
 pub const INPUT_LEFT: u32 = 1
@@ -18,6 +19,7 @@ pub const INPUT_ATTACK_HELD: u32 = 16
 pub const INPUT_ATTACK_PRESSED: u32 = 32
 pub const INPUT_ATTACK_RELEASED: u32 = 64
 pub const INPUT_SWITCH_WEAPON: u32 = 128
+pub const INPUT_INTERACT: u32 = 256
 
 // Event bitmask returned by step_frame / game_step
 pub const EVENT_JUMP: u32 = 1
@@ -40,6 +42,9 @@ pub const EVENT_ANOINTED_STONE: u32 = 65536
 pub const EVENT_WEAPON_SWITCH: u32 = 131072
 pub const EVENT_BOSS_STUN: u32 = 262144
 pub const EVENT_BOSS_SLAM: u32 = 524288
+pub const EVENT_MOUNT_CAMEL: u32 = 1048576
+pub const EVENT_OASIS_DRINK: u32 = 2097152
+pub const EVENT_CAMEL_STEP: u32 = 4194304
 
 // Modular weapon IDs
 pub const WEAPON_SWORD: u32 = 0
@@ -75,6 +80,7 @@ pub const PROJ_BOSS_WAVE: u32 = 4
 // World dimensions (Y increases downward to match Canvas 2D)
 pub const VIEW_WIDTH: f32 = 960.0
 pub const LEVEL_WIDTH: f32 = 4260.0
+pub const CITY_LEVEL_WIDTH: f32 = 5400.0
 pub const VALLEY_LEVEL_WIDTH: f32 = 4320.0
 pub const GROUND_Y: f32 = 440.0
 pub const PIT_Y: f32 = 600.0
@@ -205,7 +211,7 @@ pub struct Shockwave {
     pub hit_mask: u32
 }
 
-// 120 bytes (30 x 4B)
+// 132 bytes (33 x 4B)
 @repr(C)
 pub struct Player {
     pub x: f32
@@ -238,9 +244,12 @@ pub struct Player {
     pub checkpoint_altar: i32
     pub knockback_timer: f32
     pub charge_notified: u32
+    pub mounted: u32
+    pub gallop_cycle: f32
+    pub mount_anim: f32
 }
 
-// Flat ABI snapshot shared with browser host (exact 2024 bytes, 4-byte aligned)
+// Flat ABI snapshot shared with browser host (exact 2048 bytes, 4-byte aligned)
 @repr(C)
 pub struct GameState {
     pub phase: u32                    // 0
@@ -263,13 +272,16 @@ pub struct GameState {
     pub boss_index: i32               // 68
     pub boss_active: u32              // 72
     pub arena_lock_x: f32             // 76
-    pub player: Player                // 80..200
-    pub platforms: [Platform; 24]     // 200..680
-    pub hazards: [Hazard; 6]          // 680..800
-    pub altars: [Altar; 3]            // 800..872
-    pub waters: [WaterPickup; 10]     // 872..1032
-    pub enemies: [Enemy; 12]          // 1032..1704
-    pub waves: [Shockwave; 8]         // 1704..2024
+    pub oasis_x: f32                  // 80
+    pub oasis_used: u32               // 84
+    pub camel_x: f32                  // 88
+    pub player: Player                // 92..224
+    pub platforms: [Platform; 24]     // 224..704
+    pub hazards: [Hazard; 6]          // 704..824
+    pub altars: [Altar; 3]            // 824..896
+    pub waters: [WaterPickup; 10]     // 896..1056
+    pub enemies: [Enemy; 12]          // 1056..1728
+    pub waves: [Shockwave; 8]         // 1728..2048
 }
 
 pub fn empty_platform() -> Platform {
@@ -354,6 +366,9 @@ pub fn default_player() -> Player {
         checkpoint_altar: -1
         knockback_timer: 0.0
         charge_notified: 0
+        mounted: 0
+        gallop_cycle: 0.0
+        mount_anim: 0.0
     }
 }
 
@@ -402,7 +417,13 @@ pub fn default_waves() -> [Shockwave; 8] {
 }
 
 pub fn active_level_width(s: GameState) -> f32 {
-    if s.stage_id == STAGE_VALLEY { VALLEY_LEVEL_WIDTH } else { LEVEL_WIDTH }
+    if s.stage_id == STAGE_CITY {
+        CITY_LEVEL_WIDTH
+    } else if s.stage_id == STAGE_VALLEY {
+        VALLEY_LEVEL_WIDTH
+    } else {
+        LEVEL_WIDTH
+    }
 }
 
 pub fn fresh_state() -> GameState {
@@ -427,6 +448,9 @@ pub fn fresh_state() -> GameState {
         boss_index: -1
         boss_active: 0
         arena_lock_x: 0.0
+        oasis_x: 0.0
+        oasis_used: 0
+        camel_x: 0.0
         player: default_player()
         platforms: default_platforms()
         hazards: default_hazards()
