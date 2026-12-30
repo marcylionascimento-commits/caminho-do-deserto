@@ -1,7 +1,6 @@
 namespace deserto
 
-// Modular weapon descriptor: lets future ranged sling (WEAPON_SLING) plug in
-// without refactoring player physics, attack timing, or projectile dispatch.
+// Modular weapon descriptor: Sword & Sling share the exact same player pipeline.
 @derive(Copy)
 pub struct WeaponSpec {
     pub kind: u32
@@ -21,14 +20,14 @@ pub fn weapon_spec(kind: u32) -> WeaponSpec {
         WeaponSpec {
             kind: WEAPON_SLING
             is_ranged: 1
-            quick_damage: 16
-            special_damage: 34
-            special_stamina_cost: 24.0
-            charge_time: 0.34
+            quick_damage: SLING_QUICK_DAMAGE
+            special_damage: SLING_SPECIAL_DAMAGE
+            special_stamina_cost: SLING_STAMINA_COST
+            charge_time: SLING_CHARGE_TIME
             swing_duration: 0.18
-            reach: 320.0
+            reach: 340.0
             proj_kind: PROJ_SLING_STONE
-            proj_speed: 640.0
+            proj_speed: 560.0
         }
     } else {
         WeaponSpec {
@@ -72,8 +71,8 @@ priv fn relax_player_squash(mut s: GameState, dt: f32) {
 }
 
 priv fn start_quick_attack(mut s: GameState, spec: WeaponSpec) -> u32 {
+    let ev: u32 = EVENT_SLASH
     if spec.is_ranged == 1 {
-        // Pre-wired hook for the future sling weapon
         let dir = s.player.facing.to_f32()
         let _ = spawn_projectile(
             mut s,
@@ -81,10 +80,12 @@ priv fn start_quick_attack(mut s: GameState, spec: WeaponSpec) -> u32 {
             s.player.x + dir * 20.0,
             s.player.y - 34.0,
             dir * spec.proj_speed,
-            10.0,
+            -125.0,
+            9.0,
             spec.quick_damage,
-            0.9
+            0.95
         )
+        ev = EVENT_SLING
     }
     s.player.attack_state = ATK_SLASH
     s.player.attack_timer = spec.swing_duration
@@ -93,11 +94,24 @@ priv fn start_quick_attack(mut s: GameState, spec: WeaponSpec) -> u32 {
     s.player.swing_hit_mask = 0
     s.player.squash_x = 1.12
     s.player.squash_y = 0.90
-    EVENT_SLASH
+    ev
+}
+
+pub fn toggle_weapon(mut s: GameState) -> u32 {
+    s.player.weapon_kind = if s.player.weapon_kind == WEAPON_SWORD { WEAPON_SLING } else { WEAPON_SWORD }
+    s.player.attack_state = ATK_NONE
+    s.player.attack_timer = 0.0
+    s.player.charge_time = 0.0
+    s.player.charge_notified = 0
+    EVENT_WEAPON_SWITCH
 }
 
 priv fn update_attack(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     let events: u32 = 0
+    if (input_flags & INPUT_SWITCH_WEAPON) != 0 {
+        events = events | toggle_weapon(mut s)
+    }
+
     let spec = weapon_spec(s.player.weapon_kind)
     let atk_pressed = (input_flags & INPUT_ATTACK_PRESSED) != 0
     let atk_held = (input_flags & INPUT_ATTACK_HELD) != 0
@@ -121,14 +135,15 @@ priv fn update_attack(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
             }
             return events
         }
-        // Released: unleash Corte da Uncao if charged & enough Stamina, else quick slash
         if s.player.charge_time >= spec.charge_time && s.player.stamina >= spec.special_stamina_cost {
+            if spec.kind == WEAPON_SLING {
+                return events | cast_anointed_stone(mut s)
+            }
             return events | cast_anointing_wave(mut s)
         }
         return events | start_quick_attack(mut s, spec)
     }
 
-    // Idle attack state: pressing attack starts charging (short tap releases immediately next frame as quick slash)
     if atk_pressed {
         s.player.attack_state = ATK_CHARGE
         s.player.charge_time = 0.0
@@ -144,7 +159,6 @@ priv fn move_and_collide_x(mut s: GameState, dt: f32) {
 
     for i in 0..s.platform_count.to_u64() {
         let p = s.platforms[i]
-        // Only solid ground chunks (kind = 0) block horizontally; elevated ledges are jump-through friendly
         if p.kind == 0 {
             let overlap_y = p_bottom > p.y && p_top < p.y + p.h
             if overlap_y {
@@ -159,7 +173,13 @@ priv fn move_and_collide_x(mut s: GameState, dt: f32) {
         }
     }
 
-    s.player.x = std.f32.clamp(next_x, PLAYER_HALF_W + 4.0, LEVEL_WIDTH - PLAYER_HALF_W - 4.0)
+    let min_x: f32 = if s.boss_active == 1 && s.arena_lock_x > 0.0 {
+        s.arena_lock_x + PLAYER_HALF_W + 4.0
+    } else {
+        PLAYER_HALF_W + 4.0
+    }
+    let max_x = active_level_width(s) - PLAYER_HALF_W - 4.0
+    s.player.x = std.f32.clamp(next_x, min_x, max_x)
 }
 
 priv fn move_and_collide_y(mut s: GameState, dt: f32) -> u32 {
@@ -218,7 +238,6 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     let jump_held = (input_flags & INPUT_JUMP_HELD) != 0
     let jump_pressed = (input_flags & INPUT_JUMP_PRESSED) != 0
 
-    // Horizontal movement (paused briefly during knockback)
     if s.player.knockback_timer <= 0.0 {
         let dir: f32 = if move_left && !move_right {
             -1.0
@@ -232,7 +251,7 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
             if s.player.attack_state != ATK_SLASH {
                 s.player.facing = if dir > 0.0 { 1 } else { -1 }
             }
-            let speed_scale: f32 = if s.player.attack_state == ATK_CHARGE { 0.58 } else { 1.0 }
+            let speed_scale: f32 = if s.player.attack_state == ATK_CHARGE { 0.60 } else { 1.0 }
             let accel = if s.player.on_ground == 1 { GROUND_ACCEL } else { AIR_ACCEL }
             s.player.vx = approach(s.player.vx, dir * MOVE_SPEED * speed_scale, accel * dt)
         } else {
@@ -241,7 +260,6 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
         }
     }
 
-    // Coyote time & jump buffering
     if s.player.on_ground == 1 {
         s.player.coyote_timer = COYOTE_TIME
     } else if s.player.coyote_timer > 0.0 {
@@ -264,7 +282,6 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
         events = events | EVENT_JUMP
     }
 
-    // Variable jump height gravity
     let grav_mult: f32 = if !jump_held && s.player.vy < -180.0 {
         SHORT_HOP_MULT
     } else {
@@ -275,7 +292,6 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     move_and_collide_x(mut s, dt)
     events = events | move_and_collide_y(mut s, dt)
 
-    // Footstep dust/sound rhythm when running on ground
     let abs_vx = if s.player.vx < 0.0 { -s.player.vx } else { s.player.vx }
     if s.player.on_ground == 1 && abs_vx > 45.0 {
         s.player.run_cycle = s.player.run_cycle + dt * 11.5 * (abs_vx / MOVE_SPEED)

@@ -38,7 +38,6 @@ test "damage reduces health directly after armor is broken and respects invuln" 
     assert (ev1 & EVENT_PLAYER_HIT) != 0
     assert s.player.hp == 60
 
-    // Ignored during invulnerability window
     let ev2 = apply_player_damage(mut s, 30, 100.0)
     assert ev2 == 0
     assert s.player.hp == 60
@@ -74,11 +73,26 @@ test "special attack spends stamina and spawns golden shockwave" {
     assert s.waves[0].kind == PROJ_ANOINTING_WAVE
     assert s.waves[0].vx > 0.0
 
-    // Below stamina cost: cannot cast special
     s.player.stamina = 20.0
     let ev2 = cast_anointing_wave(mut s)
     assert (ev2 & EVENT_SPECIAL) == 0
     assert s.player.stamina == 20.0
+}
+
+test "anointed sling stone spends stamina and flies straight" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.player.weapon_kind = WEAPON_SLING
+    s.player.stamina = 50.0
+    s.player.facing = 1
+
+    let ev = cast_anointed_stone(mut s)
+    assert (ev & EVENT_ANOINTED_STONE) != 0
+    assert s.player.stamina == 50.0 - SLING_STAMINA_COST
+    assert s.waves[0].active == 1
+    assert s.waves[0].kind == PROJ_ANOINTED_STONE
+    assert s.waves[0].vy == 0.0
+    assert s.waves[0].vx > 700.0
 }
 
 test "water pickup restores stamina clamped at max" {
@@ -95,19 +109,15 @@ test "water pickup restores stamina clamped at max" {
     assert s.player.stamina == 78.0
     assert s.waters[0].active == 0
 
-    // Second water clamps cleanly to MAX_STAMINA
     s.waters[1] = WaterPickup { active: 1, x: 300.0, y: GROUND_Y - 26.0, bob_phase: 0.0 }
     s.water_count = 2
     let _ = collect_waters(mut s)
     assert s.player.stamina == MAX_STAMINA
 }
 
-test "shield enemy blocks frontal quick slash but breaks on anointing wave or rear hit" {
+test "shield enemy blocks frontal quick slash but breaks on special or rear hit" {
     let s = fresh_state()
     s.phase = PHASE_PLAYING
-    s.player.x = 200.0
-    s.player.y = GROUND_Y
-    s.player.facing = 1
     s.enemies[0] = Enemy {
         active: 1
         kind: ENEMY_SHIELD
@@ -127,17 +137,14 @@ test "shield enemy blocks frontal quick slash but breaks on anointing wave or re
     s.enemy_count = 1
     s.total_enemies = 1
 
-    // Frontal quick slash is blocked
     let ev_block = damage_enemy(mut s, 0, SWORD_QUICK_DAMAGE, 1, 0)
     assert (ev_block & EVENT_BLOCKED) != 0
     assert s.enemies[0].hp == 90
 
-    // Rear quick slash bypasses shield
     let ev_rear = damage_enemy(mut s, 0, SWORD_QUICK_DAMAGE, -1, 0)
     assert (ev_rear & EVENT_HIT_ENEMY) != 0
     assert s.enemies[0].hp == 90 - SWORD_QUICK_DAMAGE
 
-    // Frontal Corte da Uncao breaks through shield with hitstop and stagger
     let ev_sp = damage_enemy(mut s, 0, SPECIAL_DAMAGE, 1, 1)
     assert (ev_sp & EVENT_HIT_ENEMY) != 0
     assert s.enemies[0].hp == 90 - SWORD_QUICK_DAMAGE - SPECIAL_DAMAGE
@@ -145,13 +152,38 @@ test "shield enemy blocks frontal quick slash but breaks on anointing wave or re
     assert s.hitstop_timer > 0.0
 }
 
-test "GameState matches 1832-byte flat ABI contract" {
+test "anointed stone stuns Goliath and opens 1.5x critical sword window" {
+    let s = fresh_state()
+    build_stage_two(mut s)
+    s.phase = PHASE_PLAYING
+    let bi = s.boss_index.to_u64()
+
+    // Frontal quick sword slash is deflected before stun
+    let ev_block = damage_enemy(mut s, bi, SWORD_QUICK_DAMAGE, 1, 0)
+    assert (ev_block & EVENT_BLOCKED) != 0
+    assert s.enemies[bi].hp == GOLIATH_HP
+
+    // Pedra Ungida stuns Goliath!
+    let ev_stun = damage_enemy(mut s, bi, SLING_SPECIAL_DAMAGE, 1, 2)
+    assert (ev_stun & EVENT_BOSS_STUN) != 0
+    assert s.enemies[bi].ai_state == AI_STAGGER
+    assert s.enemies[bi].state_timer == GOLIATH_STUN_SECONDS
+    let hp_after_stone = GOLIATH_HP - SLING_SPECIAL_DAMAGE
+    assert s.enemies[bi].hp == hp_after_stone
+
+    // While stunned, quick sword deals 1.5x critical damage (22 -> 33)
+    let ev_crit = damage_enemy(mut s, bi, SWORD_QUICK_DAMAGE, 1, 0)
+    assert (ev_crit & EVENT_HIT_ENEMY) != 0
+    assert s.enemies[bi].hp == hp_after_stone - 33
+}
+
+test "GameState matches 2024-byte flat ABI contract" {
     assert std.mem.size_of<Platform>() == 20
     assert std.mem.size_of<Hazard>() == 20
     assert std.mem.size_of<Altar>() == 24
     assert std.mem.size_of<WaterPickup>() == 16
     assert std.mem.size_of<Enemy>() == 56
-    assert std.mem.size_of<Shockwave>() == 36
+    assert std.mem.size_of<Shockwave>() == 40
     assert std.mem.size_of<Player>() == 120
-    assert std.mem.size_of<GameState>() == 1832
+    assert std.mem.size_of<GameState>() == 2024
 }

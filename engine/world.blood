@@ -42,7 +42,15 @@ priv fn add_water(mut s: GameState, x: f32, y: f32, phase: f32) {
 priv fn add_enemy(mut s: GameState, kind: u32, x: f32, y: f32, pmin: f32, pmax: f32) {
     let idx = s.enemy_count.to_u64()
     if idx < MAX_ENEMIES {
-        let hp: i32 = if kind == ENEMY_SHIELD { 88 } else { 52 }
+        let hp: i32 = if kind == ENEMY_GOLIATH {
+            GOLIATH_HP
+        } else if kind == ENEMY_SHIELD {
+            88
+        } else if kind == ENEMY_ARCHER {
+            42
+        } else {
+            52
+        }
         s.enemies[idx] = Enemy {
             active: 1
             kind
@@ -59,14 +67,15 @@ priv fn add_enemy(mut s: GameState, kind: u32, x: f32, y: f32, pmin: f32, pmax: 
             hit_flash: 0.0
             did_hit: 0
         }
+        if kind == ENEMY_GOLIATH {
+            s.boss_index = idx.to_i32()
+        }
         s.enemy_count = s.enemy_count + 1
         s.total_enemies = s.total_enemies + 1
     }
 }
 
-// Hand-crafted Stage 1: "Caminho do Deserto" (~4260 px)
-// Ground segments use kind = 0; elevated sandstone ledges use kind = 1.
-pub fn build_stage_one(mut s: GameState) {
+priv fn clear_world(mut s: GameState) {
     s.platform_count = 0
     s.hazard_count = 0
     s.altar_count = 0
@@ -76,17 +85,30 @@ pub fn build_stage_one(mut s: GameState) {
     s.defeated_count = 0
     s.respawn_count = 0
     s.altar_toast_timer = 0.0
+    s.boss_index = -1
+    s.boss_active = 0
+    s.arena_lock_x = 0.0
+    s.platforms = default_platforms()
+    s.hazards = default_hazards()
+    s.altars = default_altars()
+    s.waters = default_waters()
+    s.enemies = default_enemies()
+    s.waves = default_waves()
+}
+
+// Hand-crafted Stage 1: "Caminho do Deserto" (~4260 px)
+pub fn build_stage_one(mut s: GameState) {
+    clear_world(mut s)
+    s.stage_id = STAGE_DESERT
     s.goal_x = 4020.0
     s.goal_y = GROUND_Y
 
-    // --- Ground segments (kind = 0) with jumpable ravines (<= 145px) ---
-    add_platform(mut s, 0.0, GROUND_Y, 940.0, 180.0, 0)         // 1. Oasis start
-    add_platform(mut s, 1055.0, GROUND_Y, 645.0, 180.0, 0)      // 2. Ruins & Altar 1
-    add_platform(mut s, 1825.0, GROUND_Y, 695.0, 180.0, 0)      // 3. Shield Passage
-    add_platform(mut s, 2665.0, GROUND_Y, 585.0, 180.0, 0)      // 4. Dunes & Altar 2
-    add_platform(mut s, 3380.0, GROUND_Y, 880.0, 180.0, 0)      // 5. Final Guard & Camp
+    add_platform(mut s, 0.0, GROUND_Y, 940.0, 180.0, 0)
+    add_platform(mut s, 1055.0, GROUND_Y, 645.0, 180.0, 0)
+    add_platform(mut s, 1825.0, GROUND_Y, 695.0, 180.0, 0)
+    add_platform(mut s, 2665.0, GROUND_Y, 585.0, 180.0, 0)
+    add_platform(mut s, 3380.0, GROUND_Y, 880.0, 180.0, 0)
 
-    // --- Elevated sandstone ledges (kind = 1) ---
     add_platform(mut s, 360.0, 348.0, 170.0, 26.0, 1)
     add_platform(mut s, 600.0, 290.0, 160.0, 26.0, 1)
     add_platform(mut s, 1140.0, 342.0, 145.0, 26.0, 1)
@@ -97,16 +119,13 @@ pub fn build_stage_one(mut s: GameState) {
     add_platform(mut s, 3120.0, 288.0, 120.0, 26.0, 1)
     add_platform(mut s, 3510.0, 334.0, 170.0, 26.0, 1)
 
-    // --- Desert spear traps (test Armor -> Health clearly) ---
     add_hazard(mut s, 795.0, GROUND_Y - 22.0, 72.0, 22.0)
     add_hazard(mut s, 2945.0, GROUND_Y - 22.0, 82.0, 22.0)
     add_hazard(mut s, 3435.0, GROUND_Y - 22.0, 64.0, 22.0)
 
-    // --- Stone Altars (Checkpoints with one-time heal) ---
     add_altar(mut s, 1320.0, GROUND_Y)
     add_altar(mut s, 2780.0, GROUND_Y)
 
-    // --- Water jars / odres (restore Stamina) ---
     add_water(mut s, 445.0, 314.0, 0.0)
     add_water(mut s, 680.0, 256.0, 1.1)
     add_water(mut s, 1540.0, 292.0, 2.2)
@@ -115,19 +134,71 @@ pub fn build_stage_one(mut s: GameState) {
     add_water(mut s, 3180.0, 254.0, 5.0)
     add_water(mut s, 3595.0, 300.0, 5.8)
 
-    // --- Philistine Enemies ---
-    // Section 1-2: Patrol Soldiers
     add_enemy(mut s, ENEMY_SOLDIER, 640.0, GROUND_Y, 500.0, 765.0)
     add_enemy(mut s, ENEMY_SOLDIER, 1180.0, GROUND_Y, 1085.0, 1280.0)
     add_enemy(mut s, ENEMY_SOLDIER, 1560.0, GROUND_Y, 1410.0, 1660.0)
-    // Section 3: Shield Passage (teaches Corte da Uncao or jumping behind)
     add_enemy(mut s, ENEMY_SHIELD, 2140.0, GROUND_Y, 1980.0, 2290.0)
     add_enemy(mut s, ENEMY_SOLDIER, 2390.0, GROUND_Y, 2290.0, 2490.0)
-    // Section 4: Dunes guard
     add_enemy(mut s, ENEMY_SOLDIER, 3130.0, GROUND_Y, 3045.0, 3220.0)
-    // Section 5: Final Guard before Victory Camp
     add_enemy(mut s, ENEMY_SHIELD, 3660.0, GROUND_Y, 3555.0, 3760.0)
     add_enemy(mut s, ENEMY_SOLDIER, 3825.0, GROUND_Y, 3710.0, 3920.0)
+}
+
+// Hand-crafted Stage 2: "Vale de Elá" (~4320 px) culminating in the Goliath boss battle
+pub fn build_stage_two(mut s: GameState) {
+    clear_world(mut s)
+    s.stage_id = STAGE_VALLEY
+    s.goal_x = 4100.0
+    s.goal_y = GROUND_Y
+
+    // Ground segments with jumpable valley creek ravines (<= 145px)
+    add_platform(mut s, 0.0, GROUND_Y, 860.0, 180.0, 0)         // 1. Valley entry
+    add_platform(mut s, 990.0, GROUND_Y, 720.0, 180.0, 0)       // 2. Ridge & Altar 1
+    add_platform(mut s, 1845.0, GROUND_Y, 680.0, 180.0, 0)      // 3. Archer canyon
+    add_platform(mut s, 2660.0, GROUND_Y, 480.0, 180.0, 0)      // 4. Altar 2 terrace
+    add_platform(mut s, 3260.0, GROUND_Y, 1060.0, 180.0, 0)     // 5. Goliath Arena & Camp
+
+    // Vertical valley sandstone ledges
+    add_platform(mut s, 310.0, 344.0, 175.0, 26.0, 1)
+    add_platform(mut s, 560.0, 276.0, 170.0, 26.0, 1)
+    add_platform(mut s, 1110.0, 336.0, 150.0, 26.0, 1)
+    add_platform(mut s, 1465.0, 318.0, 170.0, 26.0, 1)
+    add_platform(mut s, 1980.0, 334.0, 175.0, 26.0, 1)
+    add_platform(mut s, 2245.0, 274.0, 180.0, 26.0, 1)
+    add_platform(mut s, 2750.0, 330.0, 140.0, 26.0, 1)
+    // Boss arena side ledges for dodging Goliath's ground wave & grabbing Water
+    add_platform(mut s, 3340.0, 334.0, 125.0, 26.0, 1)
+    add_platform(mut s, 3915.0, 334.0, 130.0, 26.0, 1)
+
+    // Spear traps
+    add_hazard(mut s, 725.0, GROUND_Y - 22.0, 68.0, 22.0)
+    add_hazard(mut s, 2060.0, GROUND_Y - 22.0, 74.0, 22.0)
+
+    // Stone Altars
+    add_altar(mut s, 1360.0, GROUND_Y)
+    add_altar(mut s, 2940.0, GROUND_Y)
+
+    // Water jars (indices 6 & 7 sit on the boss arena ledges for Stamina refills)
+    add_water(mut s, 395.0, 310.0, 0.2)
+    add_water(mut s, 1550.0, 284.0, 1.3)
+    add_water(mut s, 1910.0, GROUND_Y - 34.0, 2.0)
+    add_water(mut s, 2335.0, 240.0, 3.1)
+    add_water(mut s, 2820.0, 296.0, 4.0)
+    add_water(mut s, 3070.0, GROUND_Y - 34.0, 4.8)
+    add_water(mut s, 3402.0, 300.0, 5.4)
+    add_water(mut s, 3980.0, 300.0, 6.0)
+
+    // Philistine forces: Soldiers, Shield bearers, Archers & Goliath
+    add_enemy(mut s, ENEMY_SOLDIER, 560.0, GROUND_Y, 420.0, 695.0)
+    add_enemy(mut s, ENEMY_ARCHER, 645.0, 276.0, 595.0, 705.0)
+    add_enemy(mut s, ENEMY_SHIELD, 1185.0, GROUND_Y, 1020.0, 1295.0)
+    add_enemy(mut s, ENEMY_ARCHER, 1550.0, 318.0, 1495.0, 1615.0)
+    add_enemy(mut s, ENEMY_SOLDIER, 1955.0, GROUND_Y, 1870.0, 2040.0)
+    add_enemy(mut s, ENEMY_SHIELD, 2330.0, GROUND_Y, 2170.0, 2480.0)
+    add_enemy(mut s, ENEMY_ARCHER, 2335.0, 274.0, 2275.0, 2400.0)
+    add_enemy(mut s, ENEMY_SOLDIER, 2745.0, GROUND_Y, 2685.0, 2870.0)
+    // Boss: Goliath inside Valley of Elah Arena (sets s.boss_index)
+    add_enemy(mut s, ENEMY_GOLIATH, GOLIATH_START_X, GROUND_Y, 3325.0, 4000.0)
 }
 
 pub fn respawn_at_checkpoint(mut s: GameState) -> u32 {
@@ -137,9 +208,10 @@ pub fn respawn_at_checkpoint(mut s: GameState) -> u32 {
     s.player.vy = 0.0
     s.player.on_ground = 1
     s.player.hp = s.player.max_hp
-    s.player.armor = s.player.max_armor / 2
-    if s.player.checkpoint_altar < 0 {
-        s.player.armor = s.player.max_armor
+    s.player.armor = if s.player.checkpoint_altar < 0 {
+        s.player.max_armor
+    } else {
+        s.player.max_armor / 2
     }
     s.player.stamina = s.player.max_stamina
     s.player.invuln_timer = 1.4
@@ -150,6 +222,27 @@ pub fn respawn_at_checkpoint(mut s: GameState) -> u32 {
     s.player.charge_notified = 0
     s.player.squash_x = 1.0
     s.player.squash_y = 1.0
+    s.waves = default_waves()
+
+    // Reset Goliath arena cleanly if David falls during the boss fight
+    if s.boss_index >= 0 && s.boss_active == 1 {
+        let bi = s.boss_index.to_u64()
+        s.enemies[bi].active = 1
+        s.enemies[bi].x = GOLIATH_START_X
+        s.enemies[bi].y = GROUND_Y
+        s.enemies[bi].vx = 0.0
+        s.enemies[bi].facing = -1
+        s.enemies[bi].hp = GOLIATH_HP
+        s.enemies[bi].max_hp = GOLIATH_HP
+        s.enemies[bi].ai_state = AI_PATROL
+        s.enemies[bi].state_timer = 0.0
+        s.enemies[bi].hit_flash = 0.0
+        s.boss_active = 0
+        s.arena_lock_x = 0.0
+        s.waters[6].active = 1
+        s.waters[7].active = 1
+    }
+
     s.respawn_count = s.respawn_count + 1
     EVENT_RESPAWN
 }
@@ -179,7 +272,6 @@ pub fn update_altars(mut s: GameState, dt: f32) -> u32 {
                 s.player.checkpoint_altar = i.to_i32()
                 s.altar_toast_timer = 2.6
 
-                // One-time campfire-like relief heal (no infinite farming)
                 if s.altars[i].heal_used == 0 {
                     s.altars[i].heal_used = 1
                     s.player.hp = clamp_hp(s.player.hp + ALTAR_HP_HEAL, s.player.max_hp)
@@ -196,6 +288,10 @@ pub fn update_altars(mut s: GameState, dt: f32) -> u32 {
 
 pub fn check_victory(mut s: GameState) -> u32 {
     if s.phase != PHASE_PLAYING {
+        return 0
+    }
+    // Stage 2 victory portal unlocks only after Goliath is defeated
+    if s.boss_index >= 0 && s.boss_active != 2 {
         return 0
     }
     let dx = s.player.x - s.goal_x

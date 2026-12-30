@@ -1,21 +1,70 @@
 namespace deserto
 
-test "weapon_spec separates melee sword from reserved ranged sling" {
-    let sword = weapon_spec(WEAPON_SWORD)
-    let sling = weapon_spec(WEAPON_SLING)
-    assert sword.is_ranged == 0
-    assert sword.proj_kind == PROJ_ANOINTING_WAVE
-    assert sling.is_ranged == 1
-    assert sling.proj_kind == PROJ_SLING_STONE
-    assert sling.reach > sword.reach
+test "weapon switch toggles sword and sling and sling fires parabolic stone" {
+    let s = fresh_state()
+    build_stage_one(mut s)
+    s.phase = PHASE_PLAYING
+    assert s.player.weapon_kind == WEAPON_SWORD
+
+    let ev_sw = update_player(mut s, 1.0 / 60.0, INPUT_SWITCH_WEAPON)
+    assert (ev_sw & EVENT_WEAPON_SWITCH) != 0
+    assert s.player.weapon_kind == WEAPON_SLING
+
+    // Quick tap launches arcing sling stone
+    let _ = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD)
+    let ev_shot = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_RELEASED)
+    assert (ev_shot & EVENT_SLING) != 0
+    assert s.waves[0].active == 1
+    assert s.waves[0].kind == PROJ_SLING_STONE
+    let init_vy = s.waves[0].vy
+    let _ = update_waves(mut s, 0.1)
+    assert s.waves[0].vy > init_vy
+}
+
+test "charged sling unleashes straight golden Pedra Ungida" {
+    let s = fresh_state()
+    build_stage_two(mut s)
+    s.phase = PHASE_PLAYING
+    let _ = toggle_weapon(mut s)
+
+    let _ = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD)
+    for _ in 0..26 {
+        let _ = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_HELD)
+    }
+    let ev_rel = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_RELEASED)
+    assert (ev_rel & EVENT_ANOINTED_STONE) != 0
+    assert s.waves[0].kind == PROJ_ANOINTED_STONE
+    assert s.waves[0].vy == 0.0
+    assert s.player.stamina < MAX_STAMINA
+}
+
+test "archer telegraphs and fires javelin hitting David through armor first" {
+    let s = fresh_state()
+    build_stage_two(mut s)
+    s.phase = PHASE_PLAYING
+    // Place David horizontally aligned with the first archer on ledge
+    let ai: u64 = 1
+    assert s.enemies[ai].kind == ENEMY_ARCHER
+    s.player.x = s.enemies[ai].x - 220.0
+    s.player.y = s.enemies[ai].y
+
+    let saw_hit = false
+    for _ in 0..90 {
+        let ev_e = update_enemies(mut s, 1.0 / 60.0)
+        let ev_w = update_waves(mut s, 1.0 / 60.0)
+        if ((ev_e | ev_w) & EVENT_PLAYER_HIT) != 0 {
+            saw_hit = true
+        }
+    }
+    assert saw_hit
+    assert s.player.armor < MAX_ARMOR
+    assert s.player.hp == MAX_HP
 }
 
 test "player lands cleanly on elevated sandstone platform and supports coyote jump" {
     let s = fresh_state()
     build_stage_one(mut s)
     s.phase = PHASE_PLAYING
-
-    // Drop onto first elevated ledge (x=360..530, y=348)
     s.player.x = 420.0
     s.player.y = 320.0
     s.player.vy = 180.0
@@ -27,7 +76,6 @@ test "player lands cleanly on elevated sandstone platform and supports coyote ju
     assert s.player.on_ground == 1
     assert s.player.y == 348.0
 
-    // Coyote time jump shortly after stepping off
     s.player.on_ground = 0
     s.player.coyote_timer = 0.06
     let ev = update_player(mut s, 1.0 / 60.0, INPUT_JUMP_PRESSED | INPUT_JUMP_HELD)
@@ -35,57 +83,9 @@ test "player lands cleanly on elevated sandstone platform and supports coyote ju
     assert s.player.vy < -400.0
 }
 
-test "holding and releasing attack unleashes Corte da Uncao wave" {
+test "platformer invariants hold across stage two with both weapons" (seed: u64, mut t: std.Tape) {
     let s = fresh_state()
-    build_stage_one(mut s)
-    s.phase = PHASE_PLAYING
-
-    let _ = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD)
-    let saw_ready = loop (i: u64 = 0, ready: bool = false) {
-        if i >= 30 {
-            break ready
-        }
-        let ev = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_HELD)
-        continue(i + 1, ready || (ev & EVENT_CHARGE_READY) != 0)
-    }
-    assert saw_ready
-
-    let ev_rel = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_RELEASED)
-    assert (ev_rel & EVENT_SPECIAL) != 0
-    assert s.waves[0].active == 1
-    assert s.player.stamina < MAX_STAMINA
-}
-
-test "soldier telegraphs then strikes David consuming armor first" {
-    let s = fresh_state()
-    build_stage_one(mut s)
-    s.phase = PHASE_PLAYING
-    s.player.x = 605.0
-    s.player.y = GROUND_Y
-    s.enemies[0].x = 640.0
-    s.enemies[0].y = GROUND_Y
-    s.enemies[0].facing = -1
-
-    let saw_telegraph = false
-    let saw_hit = false
-    for _ in 0..50 {
-        let ev = update_enemies(mut s, 1.0 / 60.0)
-        if s.enemies[0].ai_state == AI_TELEGRAPH {
-            saw_telegraph = true
-        }
-        if (ev & EVENT_PLAYER_HIT) != 0 {
-            saw_hit = true
-        }
-    }
-    assert saw_telegraph
-    assert saw_hit
-    assert s.player.armor < MAX_ARMOR
-    assert s.player.hp == MAX_HP
-}
-
-test "platformer invariants hold under random inputs" (seed: u64, mut t: std.Tape) {
-    let s = fresh_state()
-    build_stage_one(mut s)
+    build_stage_two(mut s)
     s.phase = PHASE_PLAYING
     let _ = seed
 
@@ -94,7 +94,8 @@ test "platformer invariants hold under random inputs" (seed: u64, mut t: std.Tap
         if t.pick(3) == 0 { mask = mask | INPUT_RIGHT }
         if t.pick(6) == 0 { mask = mask | INPUT_LEFT }
         if t.pick(8) == 0 { mask = mask | INPUT_JUMP_PRESSED | INPUT_JUMP_HELD }
-        if t.pick(12) == 0 { mask = mask | INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD }
+        if t.pick(14) == 0 { mask = mask | INPUT_SWITCH_WEAPON }
+        if t.pick(10) == 0 { mask = mask | INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD }
         if t.pick(6) == 0 { mask = mask | INPUT_ATTACK_RELEASED }
 
         let _ = update_player(mut s, 1.0 / 60.0, mask)

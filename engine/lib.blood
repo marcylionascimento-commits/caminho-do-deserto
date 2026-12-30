@@ -14,7 +14,13 @@ priv fn clamp_dt(dt: f32) -> f32 {
 
 priv fn update_camera(mut s: GameState, dt: f32) {
     let look_ahead = s.player.facing.to_f32() * 90.0
-    let target = std.f32.clamp(s.player.x + look_ahead - VIEW_WIDTH * 0.42, 0.0, LEVEL_WIDTH - VIEW_WIDTH)
+    let max_cam = active_level_width(s) - VIEW_WIDTH
+    let min_cam = if s.boss_active == 1 && s.arena_lock_x > 0.0 {
+        s.arena_lock_x
+    } else {
+        0.0
+    }
+    let target = std.f32.clamp(s.player.x + look_ahead - VIEW_WIDTH * 0.42, min_cam, max_cam)
     let alpha = std.f32.min(1.0, 6.2 * dt)
     s.camera_x = s.camera_x + (target - s.camera_x) * alpha
 }
@@ -26,15 +32,27 @@ pub fn init_game(mut s: GameState) {
     s.camera_x = 0.0
     s.hitstop_timer = 0.0
     s.player = default_player()
-    s.waves = default_waves()
     build_stage_one(mut s)
 }
 
-pub fn start_game(mut s: GameState) {
+pub fn start_stage(mut s: GameState, stage: u32) {
     let keep_world = s.world_time
-    init_game(mut s)
     s.phase = PHASE_PLAYING
+    s.elapsed_time = 0.0
     s.world_time = keep_world
+    s.camera_x = 0.0
+    s.hitstop_timer = 0.0
+    s.player = default_player()
+    if stage == STAGE_VALLEY {
+        build_stage_two(mut s)
+    } else {
+        build_stage_one(mut s)
+    }
+}
+
+pub fn start_game(mut s: GameState) {
+    let st = if s.stage_id == STAGE_VALLEY { STAGE_VALLEY } else { STAGE_DESERT }
+    start_stage(mut s, st)
 }
 
 pub fn step_frame(mut s: GameState, raw_dt: f32, input_flags: u32) -> u32 {
@@ -52,7 +70,6 @@ pub fn step_frame(mut s: GameState, raw_dt: f32, input_flags: u32) -> u32 {
         return 0
     }
 
-    // Hit-stop freezes world motion briefly for crisp melee & special impact feel
     if s.hitstop_timer > 0.0 {
         s.hitstop_timer = std.f32.max(0.0, s.hitstop_timer - dt)
         if s.player.hit_flash > 0.0 {
@@ -92,13 +109,18 @@ pub fn game_start(mut s: GameState) {
     start_game(mut s)
 }
 
+@export("game_start_stage")
+pub fn game_start_stage(mut s: GameState, stage: u32) {
+    start_stage(mut s, stage)
+}
+
 @export("game_step")
 pub fn game_step(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     step_frame(mut s, dt, input_flags)
 }
 
-test "game_state_size matches 1832-byte ABI and hitstop pauses simulation cleanly" {
-    assert game_state_size() == 1832
+test "game_state_size matches 2024-byte ABI and hitstop pauses simulation cleanly" {
+    assert game_state_size() == 2024
     assert std.mem.align_of<GameState>() == 4
 
     let s = fresh_state()
