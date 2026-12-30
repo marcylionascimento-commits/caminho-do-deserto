@@ -1,0 +1,157 @@
+namespace deserto
+
+test "armor absorbs damage before health without spilling over" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.player.armor = 60
+    s.player.hp = 100
+
+    let ev = apply_player_damage(mut s, 25, 200.0)
+    assert (ev & EVENT_PLAYER_HIT) != 0
+    assert (ev & EVENT_ARMOR_BREAK) == 0
+    assert s.player.armor == 35
+    assert s.player.hp == 100
+    assert s.player.invuln_timer > 0.0
+    assert s.player.vx < 0.0
+}
+
+test "overflow damage breaks armor and transfers exact remainder to health" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.player.armor = 10
+    s.player.hp = 100
+
+    let ev = apply_player_damage(mut s, 25, 200.0)
+    assert (ev & EVENT_PLAYER_HIT) != 0
+    assert (ev & EVENT_ARMOR_BREAK) != 0
+    assert s.player.armor == 0
+    assert s.player.hp == 85
+}
+
+test "damage reduces health directly after armor is broken and respects invuln" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.player.armor = 0
+    s.player.hp = 80
+
+    let ev1 = apply_player_damage(mut s, 20, 100.0)
+    assert (ev1 & EVENT_PLAYER_HIT) != 0
+    assert s.player.hp == 60
+
+    // Ignored during invulnerability window
+    let ev2 = apply_player_damage(mut s, 30, 100.0)
+    assert ev2 == 0
+    assert s.player.hp == 60
+}
+
+test "fatal damage triggers respawn at checkpoint" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.player.checkpoint_x = 1320.0
+    s.player.checkpoint_y = GROUND_Y
+    s.player.x = 1500.0
+    s.player.armor = 0
+    s.player.hp = 15
+
+    let ev = apply_player_damage(mut s, 25, 1600.0)
+    assert (ev & EVENT_RESPAWN) != 0
+    assert s.player.x == 1320.0
+    assert s.player.hp == MAX_HP
+    assert s.player.stamina == MAX_STAMINA
+    assert s.respawn_count == 1
+}
+
+test "special attack spends stamina and spawns golden shockwave" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.player.stamina = 60.0
+    s.player.facing = 1
+
+    let ev = cast_anointing_wave(mut s)
+    assert (ev & EVENT_SPECIAL) != 0
+    assert s.player.stamina == 60.0 - SPECIAL_STAMINA_COST
+    assert s.waves[0].active == 1
+    assert s.waves[0].kind == PROJ_ANOINTING_WAVE
+    assert s.waves[0].vx > 0.0
+
+    // Below stamina cost: cannot cast special
+    s.player.stamina = 20.0
+    let ev2 = cast_anointing_wave(mut s)
+    assert (ev2 & EVENT_SPECIAL) == 0
+    assert s.player.stamina == 20.0
+}
+
+test "water pickup restores stamina clamped at max" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.player.stamina = 40.0
+    s.player.x = 300.0
+    s.player.y = GROUND_Y
+    s.waters[0] = WaterPickup { active: 1, x: 300.0, y: GROUND_Y - 26.0, bob_phase: 0.0 }
+    s.water_count = 1
+
+    let ev = collect_waters(mut s)
+    assert (ev & EVENT_WATER) != 0
+    assert s.player.stamina == 78.0
+    assert s.waters[0].active == 0
+
+    // Second water clamps cleanly to MAX_STAMINA
+    s.waters[1] = WaterPickup { active: 1, x: 300.0, y: GROUND_Y - 26.0, bob_phase: 0.0 }
+    s.water_count = 2
+    let _ = collect_waters(mut s)
+    assert s.player.stamina == MAX_STAMINA
+}
+
+test "shield enemy blocks frontal quick slash but breaks on anointing wave or rear hit" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.player.x = 200.0
+    s.player.y = GROUND_Y
+    s.player.facing = 1
+    s.enemies[0] = Enemy {
+        active: 1
+        kind: ENEMY_SHIELD
+        x: 245.0
+        y: GROUND_Y
+        vx: 0.0
+        facing: -1
+        patrol_min: 180.0
+        patrol_max: 320.0
+        hp: 90
+        max_hp: 90
+        ai_state: AI_PATROL
+        state_timer: 0.0
+        hit_flash: 0.0
+        did_hit: 0
+    }
+    s.enemy_count = 1
+    s.total_enemies = 1
+
+    // Frontal quick slash is blocked
+    let ev_block = damage_enemy(mut s, 0, SWORD_QUICK_DAMAGE, 1, 0)
+    assert (ev_block & EVENT_BLOCKED) != 0
+    assert s.enemies[0].hp == 90
+
+    // Rear quick slash bypasses shield
+    let ev_rear = damage_enemy(mut s, 0, SWORD_QUICK_DAMAGE, -1, 0)
+    assert (ev_rear & EVENT_HIT_ENEMY) != 0
+    assert s.enemies[0].hp == 90 - SWORD_QUICK_DAMAGE
+
+    // Frontal Corte da Uncao breaks through shield with hitstop and stagger
+    let ev_sp = damage_enemy(mut s, 0, SPECIAL_DAMAGE, 1, 1)
+    assert (ev_sp & EVENT_HIT_ENEMY) != 0
+    assert s.enemies[0].hp == 90 - SWORD_QUICK_DAMAGE - SPECIAL_DAMAGE
+    assert s.enemies[0].ai_state == AI_STAGGER
+    assert s.hitstop_timer > 0.0
+}
+
+test "GameState matches 1832-byte flat ABI contract" {
+    assert std.mem.size_of<Platform>() == 20
+    assert std.mem.size_of<Hazard>() == 20
+    assert std.mem.size_of<Altar>() == 24
+    assert std.mem.size_of<WaterPickup>() == 16
+    assert std.mem.size_of<Enemy>() == 56
+    assert std.mem.size_of<Shockwave>() == 36
+    assert std.mem.size_of<Player>() == 120
+    assert std.mem.size_of<GameState>() == 1832
+}

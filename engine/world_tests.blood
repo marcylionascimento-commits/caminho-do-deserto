@@ -1,0 +1,93 @@
+namespace deserto
+
+test "altar activation saves checkpoint and heals once without allowing farm" {
+    let s = fresh_state()
+    build_stage_one(mut s)
+    s.phase = PHASE_PLAYING
+    s.player.hp = 40
+    s.player.stamina = 20.0
+    s.player.x = s.altars[0].x
+    s.player.y = s.altars[0].y
+
+    // First touch lights the altar, saves checkpoint, and restores HP & Stamina once
+    let ev1 = update_altars(mut s, 1.0 / 60.0)
+    assert (ev1 & EVENT_ALTAR) != 0
+    assert s.altars[0].activated == 1
+    assert s.altars[0].heal_used == 1
+    assert s.player.checkpoint_altar == 0
+    assert s.player.checkpoint_x == s.altars[0].x
+    assert s.player.hp == 40 + ALTAR_HP_HEAL
+    assert s.player.stamina == 20.0 + ALTAR_STAMINA_HEAL
+    assert s.altar_toast_timer > 0.0
+
+    // Reduce HP/Stamina and revisit same altar: NO extra heal
+    s.player.hp = 25
+    s.player.stamina = 10.0
+    let ev2 = update_altars(mut s, 1.0 / 60.0)
+    assert (ev2 & EVENT_ALTAR) == 0
+    assert s.player.hp == 25
+    assert s.player.stamina == 10.0
+}
+
+test "respawn returns David to last activated altar or start" {
+    let s = fresh_state()
+    build_stage_one(mut s)
+    s.phase = PHASE_PLAYING
+
+    // No altar activated yet -> respawns at stage start
+    s.player.x = 500.0
+    s.player.y = PIT_Y + 20.0
+    let ev1 = respawn_at_checkpoint(mut s)
+    assert (ev1 & EVENT_RESPAWN) != 0
+    assert s.player.x == START_X
+    assert s.player.y == START_Y
+    assert s.respawn_count == 1
+
+    // Activate altar 1 -> respawns there after fall
+    s.player.x = s.altars[1].x
+    s.player.y = s.altars[1].y
+    let _ = update_altars(mut s, 1.0 / 60.0)
+    s.player.x = 3400.0
+    s.player.y = PIT_Y + 50.0
+    s.player.hp = 10
+    s.player.armor = 0
+    let _ = respawn_at_checkpoint(mut s)
+    assert s.player.x == s.altars[1].x
+    assert s.player.y == s.altars[1].y
+    assert s.player.hp == MAX_HP
+    assert s.player.stamina == MAX_STAMINA
+    assert s.respawn_count == 2
+}
+
+test "reaching victory portal finishes stage" {
+    let s = fresh_state()
+    build_stage_one(mut s)
+    s.phase = PHASE_PLAYING
+    s.player.x = s.goal_x - 10.0
+    s.player.y = s.goal_y
+
+    let ev = check_victory(mut s)
+    assert (ev & EVENT_VICTORY) != 0
+    assert s.phase == PHASE_VICTORY
+}
+
+test "stage one layout keeps all gaps jumpable and populates key landmarks" {
+    let s = fresh_state()
+    build_stage_one(mut s)
+    assert s.platform_count >= 10
+    assert s.altar_count == 2
+    assert s.water_count >= 5
+    assert s.enemy_count >= 6
+    assert s.hazard_count >= 2
+
+    // Verify floor/bridge gaps are always safely jumpable (<= 185 px)
+    let prev_right = s.platforms[0].x + s.platforms[0].w
+    for i in 1..s.platform_count.to_u64() {
+        let p = s.platforms[i]
+        if p.kind == 0 {
+            let gap = p.x - prev_right
+            assert gap <= 185.0
+            prev_right = p.x + p.w
+        }
+    }
+}

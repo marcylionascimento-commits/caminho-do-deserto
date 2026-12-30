@@ -1,0 +1,211 @@
+namespace deserto
+
+priv fn add_platform(mut s: GameState, x: f32, y: f32, w: f32, h: f32, kind: u32) {
+    let idx = s.platform_count.to_u64()
+    if idx < MAX_PLATFORMS {
+        s.platforms[idx] = Platform { x, y, w, h, kind }
+        s.platform_count = s.platform_count + 1
+    }
+}
+
+priv fn add_hazard(mut s: GameState, x: f32, y: f32, w: f32, h: f32) {
+    let idx = s.hazard_count.to_u64()
+    if idx < MAX_HAZARDS {
+        s.hazards[idx] = Hazard { active: 1, x, y, w, h }
+        s.hazard_count = s.hazard_count + 1
+    }
+}
+
+priv fn add_altar(mut s: GameState, x: f32, y: f32) {
+    let idx = s.altar_count.to_u64()
+    if idx < MAX_ALTARS {
+        s.altars[idx] = Altar {
+            active: 1
+            x
+            y
+            activated: 0
+            heal_used: 0
+            glow_timer: 0.0
+        }
+        s.altar_count = s.altar_count + 1
+    }
+}
+
+priv fn add_water(mut s: GameState, x: f32, y: f32, phase: f32) {
+    let idx = s.water_count.to_u64()
+    if idx < MAX_WATERS {
+        s.waters[idx] = WaterPickup { active: 1, x, y, bob_phase: phase }
+        s.water_count = s.water_count + 1
+    }
+}
+
+priv fn add_enemy(mut s: GameState, kind: u32, x: f32, y: f32, pmin: f32, pmax: f32) {
+    let idx = s.enemy_count.to_u64()
+    if idx < MAX_ENEMIES {
+        let hp: i32 = if kind == ENEMY_SHIELD { 88 } else { 52 }
+        s.enemies[idx] = Enemy {
+            active: 1
+            kind
+            x
+            y
+            vx: 0.0
+            facing: -1
+            patrol_min: pmin
+            patrol_max: pmax
+            hp
+            max_hp: hp
+            ai_state: AI_PATROL
+            state_timer: 0.0
+            hit_flash: 0.0
+            did_hit: 0
+        }
+        s.enemy_count = s.enemy_count + 1
+        s.total_enemies = s.total_enemies + 1
+    }
+}
+
+// Hand-crafted Stage 1: "Caminho do Deserto" (~4260 px)
+// Ground segments use kind = 0; elevated sandstone ledges use kind = 1.
+pub fn build_stage_one(mut s: GameState) {
+    s.platform_count = 0
+    s.hazard_count = 0
+    s.altar_count = 0
+    s.water_count = 0
+    s.enemy_count = 0
+    s.total_enemies = 0
+    s.defeated_count = 0
+    s.respawn_count = 0
+    s.altar_toast_timer = 0.0
+    s.goal_x = 4020.0
+    s.goal_y = GROUND_Y
+
+    // --- Ground segments (kind = 0) with jumpable ravines (<= 145px) ---
+    add_platform(mut s, 0.0, GROUND_Y, 940.0, 180.0, 0)         // 1. Oasis start
+    add_platform(mut s, 1055.0, GROUND_Y, 645.0, 180.0, 0)      // 2. Ruins & Altar 1
+    add_platform(mut s, 1825.0, GROUND_Y, 695.0, 180.0, 0)      // 3. Shield Passage
+    add_platform(mut s, 2665.0, GROUND_Y, 585.0, 180.0, 0)      // 4. Dunes & Altar 2
+    add_platform(mut s, 3380.0, GROUND_Y, 880.0, 180.0, 0)      // 5. Final Guard & Camp
+
+    // --- Elevated sandstone ledges (kind = 1) ---
+    add_platform(mut s, 360.0, 348.0, 170.0, 26.0, 1)
+    add_platform(mut s, 600.0, 290.0, 160.0, 26.0, 1)
+    add_platform(mut s, 1140.0, 342.0, 145.0, 26.0, 1)
+    add_platform(mut s, 1460.0, 326.0, 160.0, 26.0, 1)
+    add_platform(mut s, 1980.0, 336.0, 185.0, 26.0, 1)
+    add_platform(mut s, 2260.0, 286.0, 160.0, 26.0, 1)
+    add_platform(mut s, 2910.0, 340.0, 160.0, 26.0, 1)
+    add_platform(mut s, 3120.0, 288.0, 120.0, 26.0, 1)
+    add_platform(mut s, 3510.0, 334.0, 170.0, 26.0, 1)
+
+    // --- Desert spear traps (test Armor -> Health clearly) ---
+    add_hazard(mut s, 795.0, GROUND_Y - 22.0, 72.0, 22.0)
+    add_hazard(mut s, 2945.0, GROUND_Y - 22.0, 82.0, 22.0)
+    add_hazard(mut s, 3435.0, GROUND_Y - 22.0, 64.0, 22.0)
+
+    // --- Stone Altars (Checkpoints with one-time heal) ---
+    add_altar(mut s, 1320.0, GROUND_Y)
+    add_altar(mut s, 2780.0, GROUND_Y)
+
+    // --- Water jars / odres (restore Stamina) ---
+    add_water(mut s, 445.0, 314.0, 0.0)
+    add_water(mut s, 680.0, 256.0, 1.1)
+    add_water(mut s, 1540.0, 292.0, 2.2)
+    add_water(mut s, 1900.0, GROUND_Y - 34.0, 3.0)
+    add_water(mut s, 2340.0, 252.0, 4.1)
+    add_water(mut s, 3180.0, 254.0, 5.0)
+    add_water(mut s, 3595.0, 300.0, 5.8)
+
+    // --- Philistine Enemies ---
+    // Section 1-2: Patrol Soldiers
+    add_enemy(mut s, ENEMY_SOLDIER, 640.0, GROUND_Y, 500.0, 765.0)
+    add_enemy(mut s, ENEMY_SOLDIER, 1180.0, GROUND_Y, 1085.0, 1280.0)
+    add_enemy(mut s, ENEMY_SOLDIER, 1560.0, GROUND_Y, 1410.0, 1660.0)
+    // Section 3: Shield Passage (teaches Corte da Uncao or jumping behind)
+    add_enemy(mut s, ENEMY_SHIELD, 2140.0, GROUND_Y, 1980.0, 2290.0)
+    add_enemy(mut s, ENEMY_SOLDIER, 2390.0, GROUND_Y, 2290.0, 2490.0)
+    // Section 4: Dunes guard
+    add_enemy(mut s, ENEMY_SOLDIER, 3130.0, GROUND_Y, 3045.0, 3220.0)
+    // Section 5: Final Guard before Victory Camp
+    add_enemy(mut s, ENEMY_SHIELD, 3660.0, GROUND_Y, 3555.0, 3760.0)
+    add_enemy(mut s, ENEMY_SOLDIER, 3825.0, GROUND_Y, 3710.0, 3920.0)
+}
+
+pub fn respawn_at_checkpoint(mut s: GameState) -> u32 {
+    s.player.x = s.player.checkpoint_x
+    s.player.y = s.player.checkpoint_y
+    s.player.vx = 0.0
+    s.player.vy = 0.0
+    s.player.on_ground = 1
+    s.player.hp = s.player.max_hp
+    s.player.armor = s.player.max_armor / 2
+    if s.player.checkpoint_altar < 0 {
+        s.player.armor = s.player.max_armor
+    }
+    s.player.stamina = s.player.max_stamina
+    s.player.invuln_timer = 1.4
+    s.player.hit_flash = 0.0
+    s.player.knockback_timer = 0.0
+    s.player.attack_state = ATK_NONE
+    s.player.charge_time = 0.0
+    s.player.charge_notified = 0
+    s.player.squash_x = 1.0
+    s.player.squash_y = 1.0
+    s.respawn_count = s.respawn_count + 1
+    EVENT_RESPAWN
+}
+
+pub fn update_altars(mut s: GameState, dt: f32) -> u32 {
+    let events: u32 = 0
+    if s.altar_toast_timer > 0.0 {
+        s.altar_toast_timer = std.f32.max(0.0, s.altar_toast_timer - dt)
+    }
+
+    for i in 0..MAX_ALTARS {
+        if s.altars[i].active == 1 {
+            if s.altars[i].glow_timer > 0.0 {
+                s.altars[i].glow_timer = std.f32.max(0.0, s.altars[i].glow_timer - dt)
+            }
+
+            let dx = s.player.x - s.altars[i].x
+            let dy = s.player.y - s.altars[i].y
+            let adx = if dx < 0.0 { -dx } else { dx }
+            let ady = if dy < 0.0 { -dy } else { dy }
+
+            if adx < 46.0 && ady < 64.0 && s.altars[i].activated == 0 {
+                s.altars[i].activated = 1
+                s.altars[i].glow_timer = 1.6
+                s.player.checkpoint_x = s.altars[i].x
+                s.player.checkpoint_y = s.altars[i].y
+                s.player.checkpoint_altar = i.to_i32()
+                s.altar_toast_timer = 2.6
+
+                // One-time campfire-like relief heal (no infinite farming)
+                if s.altars[i].heal_used == 0 {
+                    s.altars[i].heal_used = 1
+                    s.player.hp = clamp_hp(s.player.hp + ALTAR_HP_HEAL, s.player.max_hp)
+                    s.player.stamina = clamp_stamina(s.player.stamina + ALTAR_STAMINA_HEAL, s.player.max_stamina)
+                }
+
+                events = events | EVENT_ALTAR
+            }
+        }
+    }
+
+    events
+}
+
+pub fn check_victory(mut s: GameState) -> u32 {
+    if s.phase != PHASE_PLAYING {
+        return 0
+    }
+    let dx = s.player.x - s.goal_x
+    let dy = s.player.y - s.goal_y
+    let ady = if dy < 0.0 { -dy } else { dy }
+    if dx >= -36.0 && ady < 90.0 {
+        s.phase = PHASE_VICTORY
+        s.player.vx = 0.0
+        s.player.attack_state = ATK_NONE
+        return EVENT_VICTORY
+    }
+    0
+}

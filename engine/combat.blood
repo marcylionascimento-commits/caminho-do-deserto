@@ -1,0 +1,268 @@
+namespace deserto
+
+pub fn clamp_hp(v: i32, hi: i32) -> i32 {
+    if v < 0 { 0 } else if v > hi { hi } else { v }
+}
+
+pub fn clamp_stamina(v: f32, hi: f32) -> f32 {
+    if v < 0.0 { 0.0 } else if v > hi { hi } else { v }
+}
+
+// Absorbs incoming damage into Armor first; overflow spills cleanly into Health.
+pub fn apply_player_damage(mut s: GameState, raw_damage: i32, source_x: f32) -> u32 {
+    if s.phase != PHASE_PLAYING || raw_damage <= 0 {
+        return 0
+    }
+    if s.player.invuln_timer > 0.0 {
+        return 0
+    }
+
+    let events: u32 = EVENT_PLAYER_HIT
+    let remaining = raw_damage
+
+    if s.player.armor > 0 {
+        if remaining >= s.player.armor {
+            remaining = remaining - s.player.armor
+            s.player.armor = 0
+            events = events | EVENT_ARMOR_BREAK
+        } else {
+            s.player.armor = s.player.armor - remaining
+            remaining = 0
+        }
+    }
+
+    if remaining > 0 {
+        s.player.hp = clamp_hp(s.player.hp - remaining, s.player.max_hp)
+    }
+
+    // Knockback away from hit source
+    let push_dir: f32 = if s.player.x < source_x { -1.0 } else { 1.0 }
+    s.player.vx = push_dir * 230.0
+    s.player.vy = -250.0
+    s.player.on_ground = 0
+    s.player.knockback_timer = 0.22
+    s.player.invuln_timer = PLAYER_INVULN_TIME
+    s.player.hit_flash = 0.26
+    s.player.attack_state = ATK_NONE
+    s.player.charge_time = 0.0
+    s.player.charge_notified = 0
+    s.hitstop_timer = HITSTOP_LIGHT
+
+    if s.player.hp <= 0 {
+        return events | respawn_at_checkpoint(mut s)
+    }
+
+    events
+}
+
+pub fn regen_stamina(mut s: GameState, dt: f32) {
+    if s.player.attack_state == ATK_CHARGE {
+        return
+    }
+    if s.player.stamina < s.player.max_stamina {
+        s.player.stamina = clamp_stamina(s.player.stamina + STAMINA_REGEN_PER_SEC * dt, s.player.max_stamina)
+    }
+}
+
+pub fn spawn_projectile(mut s: GameState, kind: u32, x: f32, y: f32, vx: f32, radius: f32, damage: i32, life: f32) -> bool {
+    for i in 0..MAX_WAVES {
+        if s.waves[i].active == 0 {
+            s.waves[i] = Shockwave {
+                active: 1
+                kind
+                x
+                y
+                vx
+                radius
+                damage
+                life
+                hit_mask: 0
+            }
+            return true
+        }
+    }
+    false
+}
+
+pub fn cast_anointing_wave(mut s: GameState) -> u32 {
+    if s.player.stamina < SPECIAL_STAMINA_COST {
+        return 0
+    }
+    let dir = s.player.facing.to_f32()
+    let spawned = spawn_projectile(
+        mut s,
+        PROJ_ANOINTING_WAVE,
+        s.player.x + dir * 28.0,
+        s.player.y - 28.0,
+        dir * 520.0,
+        30.0,
+        SPECIAL_DAMAGE,
+        0.92
+    )
+    if !spawned {
+        return 0
+    }
+    s.player.stamina = clamp_stamina(s.player.stamina - SPECIAL_STAMINA_COST, s.player.max_stamina)
+    s.player.attack_state = ATK_SPECIAL_RELEASE
+    s.player.attack_timer = 0.24
+    s.player.charge_time = 0.0
+    s.player.charge_notified = 0
+    s.player.squash_x = 1.18
+    s.player.squash_y = 0.86
+    s.hitstop_timer = 0.036
+    EVENT_SPECIAL
+}
+
+// Applies damage to an enemy slot. Shield Philistines block frontal non-special hits.
+pub fn damage_enemy(mut s: GameState, idx: u64, dmg: i32, hit_dir: i32, is_special: u32) -> u32 {
+    if idx >= MAX_ENEMIES || s.enemies[idx].active == 0 || s.enemies[idx].hp <= 0 {
+        return 0
+    }
+
+    // Frontal block check: hit moving opposite to enemy facing direction
+    let is_frontal = (hit_dir > 0 && s.enemies[idx].facing < 0) || (hit_dir < 0 && s.enemies[idx].facing > 0)
+    if s.enemies[idx].kind == ENEMY_SHIELD && is_frontal && is_special == 0 {
+        s.enemies[idx].vx = hit_dir.to_f32() * 90.0
+        s.enemies[idx].hit_flash = 0.14
+        s.hitstop_timer = HITSTOP_LIGHT
+        return EVENT_BLOCKED
+    }
+
+    s.enemies[idx].hp = clamp_hp(s.enemies[idx].hp - dmg, s.enemies[idx].max_hp)
+    s.enemies[idx].hit_flash = 0.2
+    let push: f32 = if is_special == 1 { 260.0 } else { 150.0 }
+    s.enemies[idx].vx = hit_dir.to_f32() * push
+
+    if is_special == 1 {
+        s.enemies[idx].ai_state = AI_STAGGER
+        s.enemies[idx].state_timer = 0.52
+        s.hitstop_timer = HITSTOP_HEAVY
+    } else {
+        s.enemies[idx].ai_state = AI_STAGGER
+        s.enemies[idx].state_timer = 0.22
+        s.hitstop_timer = HITSTOP_LIGHT
+    }
+
+    if s.enemies[idx].hp <= 0 {
+        s.enemies[idx].active = 0
+        s.defeated_count = s.defeated_count + 1
+        return EVENT_HIT_ENEMY | EVENT_ENEMY_KO
+    }
+
+    EVENT_HIT_ENEMY
+}
+
+pub fn check_sword_hits(mut s: GameState) -> u32 {
+    if s.player.attack_state != ATK_SLASH {
+        return 0
+    }
+    let dir = s.player.facing
+    let reach_min: f32 = if dir > 0 { s.player.x + 2.0 } else { s.player.x - 68.0 }
+    let reach_max: f32 = if dir > 0 { s.player.x + 68.0 } else { s.player.x - 2.0 }
+    let swing_top = s.player.y - 54.0
+    let swing_bottom = s.player.y + 4.0
+
+    let events: u32 = 0
+    for i in 0..MAX_ENEMIES {
+        if s.enemies[i].active == 1 {
+            let bit: u32 = 1 << i.to_u32()
+            if (s.player.swing_hit_mask & bit) == 0 {
+                let ex = s.enemies[i].x
+                let ey = s.enemies[i].y
+                let ox = ex + ENEMY_HALF_W > reach_min && ex - ENEMY_HALF_W < reach_max
+                let oy = ey > swing_top && ey - ENEMY_H < swing_bottom
+                if ox && oy {
+                    s.player.swing_hit_mask = s.player.swing_hit_mask | bit
+                    events = events | damage_enemy(mut s, i, SWORD_QUICK_DAMAGE, dir, 0)
+                }
+            }
+        }
+    }
+    events
+}
+
+pub fn update_waves(mut s: GameState, dt: f32) -> u32 {
+    let events: u32 = 0
+    for w in 0..MAX_WAVES {
+        if s.waves[w].active == 1 {
+            s.waves[w].x = s.waves[w].x + s.waves[w].vx * dt
+            s.waves[w].life = s.waves[w].life - dt
+            if s.waves[w].kind == PROJ_ANOINTING_WAVE {
+                s.waves[w].radius = std.f32.min(48.0, s.waves[w].radius + 26.0 * dt)
+            }
+
+            let wx = s.waves[w].x
+            let wy = s.waves[w].y
+            let r = s.waves[w].radius
+            let hit_dir: i32 = if s.waves[w].vx >= 0.0 { 1 } else { -1 }
+            let is_special: u32 = if s.waves[w].kind == PROJ_ANOINTING_WAVE { 1 } else { 0 }
+
+            for i in 0..MAX_ENEMIES {
+                if s.enemies[i].active == 1 {
+                    let bit: u32 = 1 << i.to_u32()
+                    if (s.waves[w].hit_mask & bit) == 0 {
+                        let ex = s.enemies[i].x
+                        let ey = s.enemies[i].y - ENEMY_H * 0.5
+                        let dx = ex - wx
+                        let dy = ey - wy
+                        let adx = if dx < 0.0 { -dx } else { dx }
+                        let ady = if dy < 0.0 { -dy } else { dy }
+                        if adx < r + ENEMY_HALF_W && ady < r + ENEMY_H * 0.5 {
+                            s.waves[w].hit_mask = s.waves[w].hit_mask | bit
+                            events = events | damage_enemy(mut s, i, s.waves[w].damage, hit_dir, is_special)
+                            // Single-target projectile (future sling stone) ends on first hit
+                            if s.waves[w].kind == PROJ_SLING_STONE {
+                                s.waves[w].life = 0.0
+                            }
+                        }
+                    }
+                }
+            }
+
+            if s.waves[w].life <= 0.0 || s.waves[w].x < -60.0 || s.waves[w].x > LEVEL_WIDTH + 60.0 {
+                s.waves[w] = empty_wave()
+            }
+        }
+    }
+    events
+}
+
+pub fn collect_waters(mut s: GameState) -> u32 {
+    let events: u32 = 0
+    let px = s.player.x
+    let py = s.player.y - PLAYER_H * 0.5
+    for i in 0..MAX_WATERS {
+        if s.waters[i].active == 1 {
+            let dx = s.waters[i].x - px
+            let dy = s.waters[i].y - py
+            let adx = if dx < 0.0 { -dx } else { dx }
+            let ady = if dy < 0.0 { -dy } else { dy }
+            if adx < 30.0 && ady < 36.0 {
+                s.waters[i].active = 0
+                s.player.stamina = clamp_stamina(s.player.stamina + WATER_STAMINA_RESTORE, s.player.max_stamina)
+                events = events | EVENT_WATER
+            }
+        }
+    }
+    events
+}
+
+pub fn check_hazards(mut s: GameState) -> u32 {
+    let p_left = s.player.x - PLAYER_HALF_W + 4.0
+    let p_right = s.player.x + PLAYER_HALF_W - 4.0
+    let p_top = s.player.y - PLAYER_H + 8.0
+    let p_bottom = s.player.y
+
+    let events: u32 = 0
+    for i in 0..MAX_HAZARDS {
+        if s.hazards[i].active == 1 {
+            let h = s.hazards[i]
+            let ox = p_right > h.x + 4.0 && p_left < h.x + h.w - 4.0
+            let oy = p_bottom > h.y + 4.0 && p_top < h.y + h.h
+            if ox && oy {
+                events = events | apply_player_damage(mut s, HAZARD_DAMAGE, h.x + h.w * 0.5)
+            }
+        }
+    }
+    events
+}
