@@ -1,0 +1,76 @@
+namespace deserto
+
+// Camel mount tuning for Stage 2: "A Mensagem ao Exercito de Israel"
+pub const CAMEL_CRUISE_SPEED: f32 = 350.0
+pub const CAMEL_SPRINT_SPEED: f32 = 455.0
+pub const CAMEL_BRAKE_SPEED: f32 = 225.0
+pub const CAMEL_ACCEL: f32 = 1650.0
+pub const CAMEL_JUMP_VY: f32 = -695.0
+pub const CAMEL_STEP_INTERVAL: f32 = 0.16
+pub const OASIS_STAMINA_RESTORE: f32 = 55.0
+
+// Mounts David onto the camel while preserving HP, armor, stamina, and weapon.
+pub fn mount_camel(mut s: GameState) -> u32 {
+    s.player.mounted = 1
+    s.player.mount_anim = 0.45
+    s.player.facing = 1
+    EVENT_MOUNT_CAMEL
+}
+
+// Safely dismounts while preserving combat resources.
+pub fn dismount_camel(mut s: GameState) {
+    s.player.mounted = 0
+    s.player.gallop_cycle = 0.0
+    s.player.mount_anim = 0.0
+}
+
+// Assisted continuous forward gallop with tactical sprint/brake control.
+pub fn camel_target_vx(input_flags: u32) -> f32 {
+    let move_left = (input_flags & INPUT_LEFT) != 0
+    let move_right = (input_flags & INPUT_RIGHT) != 0
+    if move_right && !move_left {
+        CAMEL_SPRINT_SPEED
+    } else if move_left && !move_right {
+        CAMEL_BRAKE_SPEED
+    } else {
+        CAMEL_CRUISE_SPEED
+    }
+}
+
+// Updates Stage 1 Oasis stamina refresh and resting camel mounting trigger.
+pub fn update_oasis_and_camel(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
+    let events: u32 = 0
+
+    if s.player.mount_anim > 0.0 {
+        s.player.mount_anim = std.f32.max(0.0, s.player.mount_anim - dt)
+    }
+
+    if s.oasis_x > 0.0 && s.oasis_used == 0 {
+        let odx = s.player.x - s.oasis_x
+        let ody = s.player.y - GROUND_Y
+        let aodx = if odx < 0.0 { -odx } else { odx }
+        let aody = if ody < 0.0 { -ody } else { ody }
+        if aodx < 78.0 && aody < 52.0 {
+            s.oasis_used = 1
+            s.player.stamina = clamp_stamina(s.player.stamina + OASIS_STAMINA_RESTORE, s.player.max_stamina)
+            events = events | EVENT_OASIS_DRINK
+        }
+    }
+
+    if s.stage_id == STAGE_DESERT && s.camel_x > 0.0 && s.player.mounted == 0 && s.phase == PHASE_PLAYING {
+        let dx = s.player.x - s.camel_x
+        let dy = s.player.y - GROUND_Y
+        let adx = if dx < 0.0 { -dx } else { dx }
+        let ady = if dy < 0.0 { -dy } else { dy }
+        let interact = (input_flags & INPUT_INTERACT) != 0
+        if (interact && adx < 68.0 && ady < 68.0) || (s.player.x >= s.camel_x - 24.0 && ady < 68.0) {
+            events = events | mount_camel(mut s)
+            s.phase = PHASE_VICTORY
+            s.player.vx = 0.0
+            s.player.attack_state = ATK_NONE
+            return events | EVENT_VICTORY
+        }
+    }
+
+    events
+}

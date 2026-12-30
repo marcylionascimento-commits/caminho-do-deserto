@@ -99,12 +99,14 @@ pub fn cast_anointing_wave(mut s: GameState) -> u32 {
         return 0
     }
     let dir = s.player.facing.to_f32()
+    let sy = if s.player.mounted == 1 { s.player.y - 44.0 } else { s.player.y - 28.0 }
+    let vx_boost = if s.player.mounted == 1 { s.player.vx * 0.30 } else { 0.0 }
     let spawned = spawn_projectile(
         mut s,
         PROJ_ANOINTING_WAVE,
         s.player.x + dir * 28.0,
-        s.player.y - 28.0,
-        dir * 520.0,
+        sy,
+        dir * 520.0 + vx_boost,
         0.0,
         30.0,
         SPECIAL_DAMAGE,
@@ -129,12 +131,14 @@ pub fn cast_anointed_stone(mut s: GameState) -> u32 {
         return 0
     }
     let dir = s.player.facing.to_f32()
+    let sy = if s.player.mounted == 1 { s.player.y - 44.0 } else { s.player.y - 34.0 }
+    let vx_boost = if s.player.mounted == 1 { s.player.vx * 0.30 } else { 0.0 }
     let spawned = spawn_projectile(
         mut s,
         PROJ_ANOINTED_STONE,
         s.player.x + dir * 24.0,
-        s.player.y - 34.0,
-        dir * 780.0,
+        sy,
+        dir * 780.0 + vx_boost,
         0.0,
         14.0,
         SLING_SPECIAL_DAMAGE,
@@ -230,10 +234,11 @@ pub fn check_sword_hits(mut s: GameState) -> u32 {
         return 0
     }
     let dir = s.player.facing
-    let reach_min: f32 = if dir > 0 { s.player.x + 2.0 } else { s.player.x - 68.0 }
-    let reach_max: f32 = if dir > 0 { s.player.x + 68.0 } else { s.player.x - 2.0 }
-    let swing_top = s.player.y - 54.0
-    let swing_bottom = s.player.y + 4.0
+    let reach: f32 = if s.player.mounted == 1 { 84.0 } else { 68.0 }
+    let reach_min: f32 = if dir > 0 { s.player.x + 2.0 } else { s.player.x - reach }
+    let reach_max: f32 = if dir > 0 { s.player.x + reach } else { s.player.x - 2.0 }
+    let swing_top = s.player.y - (if s.player.mounted == 1 { 78.0 } else { 54.0 })
+    let swing_bottom = s.player.y + (if s.player.mounted == 1 { 28.0 } else { 4.0 })
 
     let events: u32 = 0
     for i in 0..MAX_ENEMIES {

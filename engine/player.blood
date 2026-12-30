@@ -74,12 +74,14 @@ priv fn start_quick_attack(mut s: GameState, spec: WeaponSpec) -> u32 {
     let ev: u32 = EVENT_SLASH
     if spec.is_ranged == 1 {
         let dir = s.player.facing.to_f32()
+        let sy = if s.player.mounted == 1 { s.player.y - 46.0 } else { s.player.y - 34.0 }
+        let vx_boost = if s.player.mounted == 1 { s.player.vx * 0.35 } else { 0.0 }
         let _ = spawn_projectile(
             mut s,
             spec.proj_kind,
             s.player.x + dir * 20.0,
-            s.player.y - 34.0,
-            dir * spec.proj_speed,
+            sy,
+            dir * spec.proj_speed + vx_boost,
             -125.0,
             9.0,
             spec.quick_damage,
@@ -239,24 +241,31 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     let jump_pressed = (input_flags & INPUT_JUMP_PRESSED) != 0
 
     if s.player.knockback_timer <= 0.0 {
-        let dir: f32 = if move_left && !move_right {
-            -1.0
-        } else if move_right && !move_left {
-            1.0
+        if s.player.mounted == 1 {
+            s.player.facing = 1
+            let target_vx = camel_target_vx(input_flags)
+            let accel = if s.player.on_ground == 1 { CAMEL_ACCEL } else { AIR_ACCEL }
+            s.player.vx = approach(s.player.vx, target_vx, accel * dt)
         } else {
-            0.0
-        }
-
-        if dir != 0.0 {
-            if s.player.attack_state != ATK_SLASH {
-                s.player.facing = if dir > 0.0 { 1 } else { -1 }
+            let dir: f32 = if move_left && !move_right {
+                -1.0
+            } else if move_right && !move_left {
+                1.0
+            } else {
+                0.0
             }
-            let speed_scale: f32 = if s.player.attack_state == ATK_CHARGE { 0.60 } else { 1.0 }
-            let accel = if s.player.on_ground == 1 { GROUND_ACCEL } else { AIR_ACCEL }
-            s.player.vx = approach(s.player.vx, dir * MOVE_SPEED * speed_scale, accel * dt)
-        } else {
-            let decel = if s.player.on_ground == 1 { GROUND_FRICTION } else { 420.0 }
-            s.player.vx = approach(s.player.vx, 0.0, decel * dt)
+
+            if dir != 0.0 {
+                if s.player.attack_state != ATK_SLASH {
+                    s.player.facing = if dir > 0.0 { 1 } else { -1 }
+                }
+                let speed_scale: f32 = if s.player.attack_state == ATK_CHARGE { 0.60 } else { 1.0 }
+                let accel = if s.player.on_ground == 1 { GROUND_ACCEL } else { AIR_ACCEL }
+                s.player.vx = approach(s.player.vx, dir * MOVE_SPEED * speed_scale, accel * dt)
+            } else {
+                let decel = if s.player.on_ground == 1 { GROUND_FRICTION } else { 420.0 }
+                s.player.vx = approach(s.player.vx, 0.0, decel * dt)
+            }
         }
     }
 
@@ -273,7 +282,7 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     }
 
     if s.player.jump_buffer > 0.0 && s.player.coyote_timer > 0.0 {
-        s.player.vy = JUMP_VY
+        s.player.vy = if s.player.mounted == 1 { CAMEL_JUMP_VY } else { JUMP_VY }
         s.player.on_ground = 0
         s.player.coyote_timer = 0.0
         s.player.jump_buffer = 0.0
@@ -293,7 +302,19 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     events = events | move_and_collide_y(mut s, dt)
 
     let abs_vx = if s.player.vx < 0.0 { -s.player.vx } else { s.player.vx }
-    if s.player.on_ground == 1 && abs_vx > 45.0 {
+    if s.player.mounted == 1 {
+        if s.player.on_ground == 1 && abs_vx > 45.0 {
+            s.player.gallop_cycle = s.player.gallop_cycle + dt * (abs_vx / 26.0)
+            s.player.run_cycle = s.player.run_cycle + dt * 9.0
+            s.player.step_accum = s.player.step_accum + dt
+            if s.player.step_accum >= CAMEL_STEP_INTERVAL {
+                s.player.step_accum = s.player.step_accum - CAMEL_STEP_INTERVAL
+                events = events | EVENT_CAMEL_STEP
+            }
+        } else {
+            s.player.gallop_cycle = s.player.gallop_cycle + dt * 4.5
+        }
+    } else if s.player.on_ground == 1 && abs_vx > 45.0 {
         s.player.run_cycle = s.player.run_cycle + dt * 11.5 * (abs_vx / MOVE_SPEED)
         s.player.step_accum = s.player.step_accum + dt
         if s.player.step_accum >= STEP_INTERVAL {

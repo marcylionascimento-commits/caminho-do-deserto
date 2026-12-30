@@ -13,7 +13,11 @@ priv fn clamp_dt(dt: f32) -> f32 {
 }
 
 priv fn update_camera(mut s: GameState, dt: f32) {
-    let look_ahead = s.player.facing.to_f32() * 90.0
+    let look_ahead: f32 = if s.player.mounted == 1 {
+        155.0
+    } else {
+        s.player.facing.to_f32() * 90.0
+    }
     let max_cam = active_level_width(s) - VIEW_WIDTH
     let min_cam = if s.boss_active == 1 && s.arena_lock_x > 0.0 {
         s.arena_lock_x
@@ -21,7 +25,8 @@ priv fn update_camera(mut s: GameState, dt: f32) {
         0.0
     }
     let target = std.f32.clamp(s.player.x + look_ahead - VIEW_WIDTH * 0.42, min_cam, max_cam)
-    let alpha = std.f32.min(1.0, 6.2 * dt)
+    let follow_rate: f32 = if s.player.mounted == 1 { 7.8 } else { 6.2 }
+    let alpha = std.f32.min(1.0, follow_rate * dt)
     s.camera_x = s.camera_x + (target - s.camera_x) * alpha
 }
 
@@ -43,16 +48,17 @@ pub fn start_stage(mut s: GameState, stage: u32) {
     s.camera_x = 0.0
     s.hitstop_timer = 0.0
     s.player = default_player()
-    if stage == STAGE_VALLEY {
-        build_stage_two(mut s)
+    if stage == STAGE_CITY {
+        build_stage_city(mut s)
+    } else if stage == STAGE_VALLEY {
+        build_stage_valley(mut s)
     } else {
         build_stage_one(mut s)
     }
 }
 
 pub fn start_game(mut s: GameState) {
-    let st = if s.stage_id == STAGE_VALLEY { STAGE_VALLEY } else { STAGE_DESERT }
-    start_stage(mut s, st)
+    start_stage(mut s, s.stage_id)
 }
 
 pub fn step_frame(mut s: GameState, raw_dt: f32, input_flags: u32) -> u32 {
@@ -87,11 +93,12 @@ pub fn step_frame(mut s: GameState, raw_dt: f32, input_flags: u32) -> u32 {
     let ev_hazards = check_hazards(mut s)
     let ev_waters = collect_waters(mut s)
     let ev_altars = update_altars(mut s, dt)
+    let ev_camel = update_oasis_and_camel(mut s, dt, input_flags)
     let ev_victory = check_victory(mut s)
 
     update_camera(mut s, dt)
 
-    ev_player | ev_sword | ev_waves | ev_enemies | ev_hazards | ev_waters | ev_altars | ev_victory
+    ev_player | ev_sword | ev_waves | ev_enemies | ev_hazards | ev_waters | ev_altars | ev_camel | ev_victory
 }
 
 @export("game_state_size")
@@ -119,8 +126,8 @@ pub fn game_step(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     step_frame(mut s, dt, input_flags)
 }
 
-test "game_state_size matches 2024-byte ABI and hitstop pauses simulation cleanly" {
-    assert game_state_size() == 2024
+test "game_state_size matches 2048-byte ABI and hitstop pauses simulation cleanly" {
+    assert game_state_size() == 2048
     assert std.mem.align_of<GameState>() == 4
 
     let s = fresh_state()

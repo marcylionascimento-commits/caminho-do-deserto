@@ -15,7 +15,7 @@
     href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="styles.css?v=0.2.3" />
+  <link rel="stylesheet" href="styles.css?v=0.3.0" />
 </head>
 <body>
   <main class="stage-shell" aria-label="Caminho do Deserto">
@@ -192,6 +192,9 @@
               <path d="m18 15-6-6-6 6" />
             </svg>
           </button>
+          <button type="button" class="touch-btn touch-interact" id="touch-interact" aria-label="Montar no camelo" hidden>
+            Montar
+          </button>
         </div>
       </div>
 
@@ -199,38 +202,66 @@
         <div class="overlay-inner">
           <h1 id="title-heading" class="game-title">Caminho do Deserto</h1>
           <p class="game-subtitle">
-            Use Espada e Funda até o Vale de Elá. Segure o ataque para o Corte da Unção ou a Pedra Ungida.
+            De Belém ao Oásis, cavalgue pela Cidade Antiga e enfrente Golias no Vale de Elá.
           </p>
           <div class="stage-picker" role="group" aria-label="Escolher fase">
             <button type="button" class="stage-btn is-selected" data-stage="1" id="btn-stage-1" aria-pressed="true">Fase 1 · Deserto</button>
-            <button type="button" class="stage-btn" data-stage="2" id="btn-stage-2" aria-pressed="false">Fase 2 · Vale de Elá</button>
+            <button type="button" class="stage-btn" data-stage="2" id="btn-stage-2" aria-pressed="false">Fase 2 · Cidade Antiga</button>
+            <button type="button" class="stage-btn" data-stage="3" id="btn-stage-3" aria-pressed="false">Fase 3 · Vale de Elá</button>
           </div>
           <button type="button" id="btn-start" class="cta-btn">Jogar</button>
-          <p class="controls-hint">A/D mover · Espaço pular · J/Z/Clique atacar · Q trocar arma (Espada/Funda)</p>
+          <p class="controls-hint">A/D mover · Espaço pular · J/Z/Clique atacar · Q trocar arma · E montar</p>
         </div>
       </section>
 
-      <section class="overlay overlay-victory" id="overlay-victory" aria-labelledby="victory-heading" aria-hidden="true">
-        <div class="overlay-inner">
-          <h2 id="victory-heading" class="victory-title">Acampamento Alcançado</h2>
-          <div class="victory-stats">
-            <div class="victory-stat">
-              <span class="victory-label">Tempo</span>
-              <span class="victory-value" id="final-time">00:00</span>
-            </div>
-            <div class="victory-stat">
-              <span class="victory-label">Filisteus</span>
-              <span class="victory-value" id="final-defeated">0 / 8</span>
-            </div>
-            <div class="victory-stat">
-              <span class="victory-label">Altares</span>
-              <span class="victory-value" id="final-altars">0 / 2</span>
-            </div>
+      <section class="overlay overlay-dialogue" id="overlay-dialogue" aria-label="Diálogo" aria-hidden="true">
+        <div class="dlg-stage" id="dlg-stage">
+          <div class="dlg-portraits" aria-hidden="true">
+            <div class="dlg-portrait dlg-portrait-left" id="dlg-portrait-left"></div>
+            <div class="dlg-portrait dlg-portrait-right" id="dlg-portrait-right"></div>
           </div>
-          <div class="victory-actions">
-            <button type="button" id="btn-next-stage" class="cta-btn">Próxima fase: Vale de Elá</button>
-            <button type="button" id="btn-retry" class="cta-btn cta-secondary">Jogar novamente</button>
+          <div class="dlg-box" id="dlg-box" role="button" tabindex="0" aria-label="Avançar diálogo">
+            <div class="dlg-header">
+              <span class="dlg-speaker" id="dlg-speaker">Jessé</span>
+              <span class="dlg-progress" id="dlg-progress">1 / 3</span>
+              <button type="button" class="dlg-skip-btn" id="btn-dlg-skip">Pular</button>
+            </div>
+            <p class="dlg-text" id="dlg-text"></p>
+            <span class="dlg-hint" id="dlg-hint">Espaço / Toque para continuar</span>
           </div>
+        </div>
+      </section>
+
+      <section class="overlay overlay-scroll" id="overlay-scroll" aria-labelledby="scroll-title" aria-hidden="true">
+        <div class="scroll-shell" id="scroll-shell">
+          <div class="scroll-roller scroll-roller-top" aria-hidden="true"></div>
+          <article class="scroll-body">
+            <div class="scroll-frame">
+              <span class="scroll-tag" id="scroll-stage-tag">Fase 1</span>
+              <h2 class="scroll-title" id="scroll-title">A Missão no Deserto</h2>
+              <blockquote class="scroll-verse" id="scroll-verse"></blockquote>
+              <cite class="scroll-ref" id="scroll-ref"></cite>
+              <div class="scroll-stats" id="scroll-stats" hidden>
+                <div class="scroll-stat">
+                  <span class="scroll-stat-label">Tempo</span>
+                  <span class="scroll-stat-value" id="final-time">00:00</span>
+                </div>
+                <div class="scroll-stat">
+                  <span class="scroll-stat-label">Filisteus</span>
+                  <span class="scroll-stat-value" id="final-defeated">0 / 8</span>
+                </div>
+                <div class="scroll-stat">
+                  <span class="scroll-stat-label">Altares</span>
+                  <span class="scroll-stat-value" id="final-altars">0 / 2</span>
+                </div>
+              </div>
+              <div class="scroll-actions">
+                <button type="button" id="btn-scroll-primary" class="cta-btn scroll-cta">Começar jornada</button>
+                <button type="button" id="btn-scroll-replay" class="cta-btn scroll-cta-secondary" hidden>Repetir fase</button>
+              </div>
+            </div>
+          </article>
+          <div class="scroll-roller scroll-roller-bottom" aria-hidden="true"></div>
         </div>
       </section>
 
@@ -241,12 +272,15 @@
       Tela cheia (paisagem)
     </button>
 
-    <p class="wasm-credit" aria-hidden="true">Motor em Blood · WebAssembly · Espada &amp; Funda</p>
+    <p class="wasm-credit" aria-hidden="true">Motor em Blood · WebAssembly · Espada, Funda &amp; Camelo</p>
   </main>
 
-  <script defer src="game-wasm.js?v=0.2.3"></script>
-  <script defer src="audio.js?v=0.2.3"></script>
-  <script defer src="renderer.js?v=0.2.3"></script>
-  <script defer src="main.js?v=0.2.3"></script>
+  <script defer src="game-wasm.js?v=0.3.0"></script>
+  <script defer src="audio.js?v=0.3.0"></script>
+  <script defer src="world/parallax_ancient_city.js?v=0.3.0"></script>
+  <script defer src="renderer.js?v=0.3.0"></script>
+  <script defer src="scenes/dialogue.js?v=0.3.0"></script>
+  <script defer src="scenes/scroll.js?v=0.3.0"></script>
+  <script defer src="main.js?v=0.3.0"></script>
 </body>
 </html>

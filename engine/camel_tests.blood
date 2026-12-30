@@ -1,0 +1,143 @@
+namespace deserto
+
+test "mount_camel preserves HP, armor, stamina, and equipped weapon" {
+    let s = fresh_state()
+    start_stage(mut s, STAGE_DESERT)
+    s.player.hp = 73
+    s.player.armor = 22
+    s.player.stamina = 48.0
+    s.player.weapon_kind = WEAPON_SLING
+
+    let ev = mount_camel(mut s)
+    assert (ev & EVENT_MOUNT_CAMEL) != 0
+    assert s.player.mounted == 1
+    assert s.player.facing == 1
+    assert s.player.hp == 73
+    assert s.player.armor == 22
+    assert s.player.stamina == 48.0
+    assert s.player.weapon_kind == WEAPON_SLING
+
+    dismount_camel(mut s)
+    assert s.player.mounted == 0
+    assert s.player.hp == 73
+    assert s.player.armor == 22
+    assert s.player.stamina == 48.0
+    assert s.player.weapon_kind == WEAPON_SLING
+}
+
+test "stage two camel gallop physics and long jump outperform foot movement" {
+    let s = fresh_state()
+    start_stage(mut s, STAGE_CITY)
+    assert s.stage_id == STAGE_CITY
+    assert s.player.mounted == 1
+
+    // Cruise forward without directional input
+    for _ in 0..30 {
+        let _ = step_frame(mut s, 1.0 / 60.0, 0)
+    }
+    let cruise_vx = s.player.vx
+    assert cruise_vx > MOVE_SPEED
+    assert cruise_vx >= CAMEL_CRUISE_SPEED - 5.0
+
+    // Sprint exceeds cruise
+    for _ in 0..20 {
+        let _ = step_frame(mut s, 1.0 / 60.0, INPUT_RIGHT)
+    }
+    let sprint_vx = s.player.vx
+    assert sprint_vx > cruise_vx
+
+    // Brake lowers speed below cruise
+    for _ in 0..25 {
+        let _ = step_frame(mut s, 1.0 / 60.0, INPUT_LEFT)
+    }
+    assert s.player.vx < cruise_vx
+
+    // Mounted jump reaches CAMEL_JUMP_VY (-695.0)
+    let ev_jump = step_frame(mut s, 1.0 / 60.0, INPUT_JUMP_PRESSED | INPUT_JUMP_HELD)
+    assert (ev_jump & EVENT_JUMP) != 0
+    assert s.player.vy < JUMP_VY
+}
+
+test "mounted combat hits enemies while galloping with sword and anointed stone" {
+    let s = fresh_state()
+    start_stage(mut s, STAGE_CITY)
+    s.enemies[0].active = 1
+    s.enemies[0].kind = ENEMY_SOLDIER
+    s.enemies[0].x = s.player.x + 58.0
+    s.enemies[0].y = GROUND_Y
+    s.enemies[0].patrol_min = s.player.x + 20.0
+    s.enemies[0].patrol_max = s.player.x + 140.0
+    s.enemies[0].hp = 44
+    s.enemies[0].max_hp = 44
+    s.enemies[0].ai_state = AI_PATROL
+
+    // Quick sword slash while mounted
+    let _ = step_frame(mut s, 1.0 / 60.0, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD)
+    let ev_rel = step_frame(mut s, 1.0 / 60.0, INPUT_ATTACK_RELEASED)
+    assert (ev_rel & EVENT_SLASH) != 0
+    assert (ev_rel & EVENT_HIT_ENEMY) != 0
+    assert s.enemies[0].hp < 44
+
+    // Clear short hitstop from the sword impact before switching to Sling
+    for _ in 0..4 {
+        let _ = step_frame(mut s, 1.0 / 60.0, 0)
+    }
+
+    // Switch to Sling and fire Pedra Ungida from saddle
+    let ev_sw = step_frame(mut s, 1.0 / 60.0, INPUT_SWITCH_WEAPON)
+    assert (ev_sw & EVENT_WEAPON_SWITCH) != 0
+    let _ = step_frame(mut s, 1.0 / 60.0, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD)
+    for _ in 0..26 {
+        let _ = step_frame(mut s, 1.0 / 60.0, INPUT_ATTACK_HELD)
+    }
+    let ev_stone = step_frame(mut s, 1.0 / 60.0, INPUT_ATTACK_RELEASED)
+    assert (ev_stone & EVENT_ANOINTED_STONE) != 0
+    assert s.waves[0].active == 1
+    assert s.waves[0].kind == PROJ_ANOINTED_STONE
+    assert s.waves[0].vx > 780.0
+}
+
+test "stage one oasis restores stamina once and mounting camel completes stage" {
+    let s = fresh_state()
+    start_stage(mut s, STAGE_DESERT)
+    assert s.oasis_x > 3000.0
+    assert s.camel_x > s.oasis_x
+
+    s.player.x = s.oasis_x
+    s.player.y = GROUND_Y
+    s.player.stamina = 20.0
+    let ev_oasis = step_frame(mut s, 1.0 / 60.0, 0)
+    assert (ev_oasis & EVENT_OASIS_DRINK) != 0
+    assert s.oasis_used == 1
+    assert s.player.stamina > 70.0
+
+    // No infinite stamina farm on the Oasis pool
+    s.player.stamina = 10.0
+    let ev_oasis2 = step_frame(mut s, 1.0 / 60.0, 0)
+    assert (ev_oasis2 & EVENT_OASIS_DRINK) == 0
+
+    // Interact with resting Camel mounts and completes Stage 1
+    s.player.x = s.camel_x - 42.0
+    s.player.y = GROUND_Y
+    let ev_mount = step_frame(mut s, 1.0 / 60.0, INPUT_INTERACT)
+    assert (ev_mount & EVENT_MOUNT_CAMEL) != 0
+    assert (ev_mount & EVENT_VICTORY) != 0
+    assert s.player.mounted == 1
+    assert s.phase == PHASE_VICTORY
+}
+
+test "stage two respawn preserves camel mount and honors bounds" {
+    let s = fresh_state()
+    start_stage(mut s, STAGE_CITY)
+    s.player.x = 1200.0
+    s.player.y = PIT_Y + 20.0
+    let ev = step_frame(mut s, 1.0 / 60.0, 0)
+    assert (ev & EVENT_RESPAWN) != 0
+    assert s.player.mounted == 1
+    assert s.player.x == s.player.checkpoint_x
+    assert s.platform_count <= 24
+    assert s.hazard_count <= 6
+    assert s.altar_count <= 3
+    assert s.water_count <= 10
+    assert s.enemy_count <= 12
+}
