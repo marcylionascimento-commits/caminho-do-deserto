@@ -1,13 +1,15 @@
-// Classic IIFE bridge between Blood WebAssembly (1832-byte GameState) and Canvas/Web Audio.
-// Supports fetch('game.wasm') with embedded base64 fallback for opaque/offline previews.
+// Classic IIFE bridge between Blood WebAssembly (2024-byte GameState) and Canvas/Web Audio.
+// Supports smartphone fullscreen landscape lock, transparent multi-touch controls, and base64 WASM fallback.
 
 (() => {
   const { DesertAudio, DesertRenderer } = window.CaminhoDeserto;
 
-  const EXPECTED_STATE_SIZE = 1832;
+  const EXPECTED_STATE_SIZE = 2024;
   const PHASE_READY = 0;
   const PHASE_PLAYING = 1;
   const PHASE_VICTORY = 2;
+  const STAGE_DESERT = 1;
+  const STAGE_VALLEY = 2;
 
   const INPUT_LEFT = 1;
   const INPUT_RIGHT = 2;
@@ -16,6 +18,7 @@
   const INPUT_ATTACK_HELD = 16;
   const INPUT_ATTACK_PRESSED = 32;
   const INPUT_ATTACK_RELEASED = 64;
+  const INPUT_SWITCH_WEAPON = 128;
 
   const EVENT_JUMP = 1;
   const EVENT_LAND = 2;
@@ -32,8 +35,16 @@
   const EVENT_ALTAR = 4096;
   const EVENT_RESPAWN = 8192;
   const EVENT_VICTORY = 16384;
+  const EVENT_SLING = 32768;
+  const EVENT_ANOINTED_STONE = 65536;
+  const EVENT_WEAPON_SWITCH = 131072;
+  const EVENT_BOSS_STUN = 262144;
+  const EVENT_BOSS_SLAM = 524288;
+
+  const isTouchDevice = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
   const dom = {
+    frame: document.getElementById('game-frame'),
     canvas: document.getElementById('game-canvas'),
     barHp: document.getElementById('bar-hp'),
     barArmor: document.getElementById('bar-armor'),
@@ -41,21 +52,33 @@
     barHpRole: document.getElementById('bar-hp-role'),
     barArmorRole: document.getElementById('bar-armor-role'),
     barStaminaRole: document.getElementById('bar-stamina-role'),
+    btnWeapon: document.getElementById('btn-weapon'),
+    weaponLabel: document.getElementById('weapon-label'),
     altarToast: document.getElementById('altar-toast'),
     time: document.getElementById('time-display'),
     enemies: document.getElementById('enemies-display'),
+    bossHud: document.getElementById('boss-hud'),
+    bossFill: document.getElementById('boss-fill'),
+    bossStun: document.getElementById('boss-stun-badge'),
     overlayTitle: document.getElementById('overlay-title'),
     overlayVictory: document.getElementById('overlay-victory'),
+    victoryHeading: document.getElementById('victory-heading'),
     finalTime: document.getElementById('final-time'),
     finalDefeated: document.getElementById('final-defeated'),
     finalAltars: document.getElementById('final-altars'),
+    btnNextStage: document.getElementById('btn-next-stage'),
+    btnStage1: document.getElementById('btn-stage-1'),
+    btnStage2: document.getElementById('btn-stage-2'),
+    btnRotateFs: document.getElementById('btn-rotate-fs'),
     touchControls: document.getElementById('touch-controls'),
     touchLeft: document.getElementById('touch-left'),
     touchRight: document.getElementById('touch-right'),
+    touchWeapon: document.getElementById('touch-weapon'),
     touchJump: document.getElementById('touch-jump'),
     touchAttack: document.getElementById('touch-attack'),
     btnStart: document.getElementById('btn-start'),
     btnRetry: document.getElementById('btn-retry'),
+    btnFullscreen: document.getElementById('btn-fullscreen'),
     btnSound: document.getElementById('btn-sound'),
     btnRestart: document.getElementById('btn-restart'),
     liveStatus: document.getElementById('live-status'),
@@ -81,6 +104,10 @@
     altarCount: 0,
     waterCount: 0,
     enemyCount: 0,
+    stageId: STAGE_DESERT,
+    bossIndex: -1,
+    bossActive: 0,
+    arenaLockX: 0,
     player: {
       x: 120, y: 440, vx: 0, vy: 0, facing: 1, onGround: 1,
       hp: 100, maxHp: 100, armor: 60, maxArmor: 60, stamina: 100, maxStamina: 100,
@@ -94,7 +121,7 @@
     enemies: Array.from({ length: 12 }, () => ({
       active: 0, kind: 0, x: 0, y: 0, vx: 0, facing: -1, hp: 0, maxHp: 0, aiState: 0, hitFlash: 0,
     })),
-    waves: Array.from({ length: 4 }, () => ({ active: 0, kind: 0, x: 0, y: 0, vx: 0, radius: 0 })),
+    waves: Array.from({ length: 8 }, () => ({ active: 0, kind: 0, x: 0, y: 0, vx: 0, vy: 0, radius: 0 })),
   };
 
   let wasmExports = null;
@@ -107,13 +134,16 @@
   let jumpQueued = false;
   let atkPressQueued = false;
   let atkReleaseQueued = false;
-  let pendingStart = false;
+  let weaponSwitchQueued = false;
+  let selectedStage = STAGE_DESERT;
+  let pendingStartStage = 0;
 
   let rafId = 0;
   let lastMs = 0;
   let lastPhase = -1;
   let lastSecShown = -1;
   let lastDefeatedShown = -1;
+  let lastWeaponShown = -1;
 
   function refreshView() {
     if (wasmExports.memory.buffer !== memBuffer) {
@@ -139,32 +169,36 @@
     snapshot.altarCount = dv.getUint32(52, true);
     snapshot.waterCount = dv.getUint32(56, true);
     snapshot.enemyCount = dv.getUint32(60, true);
+    snapshot.stageId = dv.getUint32(64, true);
+    snapshot.bossIndex = dv.getInt32(68, true);
+    snapshot.bossActive = dv.getUint32(72, true);
+    snapshot.arenaLockX = dv.getFloat32(76, true);
 
     const p = snapshot.player;
-    p.x = dv.getFloat32(64, true);
-    p.y = dv.getFloat32(68, true);
-    p.vx = dv.getFloat32(72, true);
-    p.vy = dv.getFloat32(76, true);
-    p.facing = dv.getInt32(80, true);
-    p.onGround = dv.getUint32(84, true);
-    p.hp = dv.getInt32(96, true);
-    p.maxHp = dv.getInt32(100, true);
-    p.armor = dv.getInt32(104, true);
-    p.maxArmor = dv.getInt32(108, true);
-    p.stamina = dv.getFloat32(112, true);
-    p.maxStamina = dv.getFloat32(116, true);
-    p.invulnTimer = dv.getFloat32(120, true);
-    p.hitFlash = dv.getFloat32(124, true);
-    p.weaponKind = dv.getUint32(128, true);
-    p.attackState = dv.getUint32(132, true);
-    p.attackTimer = dv.getFloat32(136, true);
-    p.chargeTime = dv.getFloat32(140, true);
-    p.squashX = dv.getFloat32(148, true);
-    p.squashY = dv.getFloat32(152, true);
-    p.runCycle = dv.getFloat32(156, true);
+    p.x = dv.getFloat32(80, true);
+    p.y = dv.getFloat32(84, true);
+    p.vx = dv.getFloat32(88, true);
+    p.vy = dv.getFloat32(92, true);
+    p.facing = dv.getInt32(96, true);
+    p.onGround = dv.getUint32(100, true);
+    p.hp = dv.getInt32(112, true);
+    p.maxHp = dv.getInt32(116, true);
+    p.armor = dv.getInt32(120, true);
+    p.maxArmor = dv.getInt32(124, true);
+    p.stamina = dv.getFloat32(128, true);
+    p.maxStamina = dv.getFloat32(132, true);
+    p.invulnTimer = dv.getFloat32(136, true);
+    p.hitFlash = dv.getFloat32(140, true);
+    p.weaponKind = dv.getUint32(144, true);
+    p.attackState = dv.getUint32(148, true);
+    p.attackTimer = dv.getFloat32(152, true);
+    p.chargeTime = dv.getFloat32(156, true);
+    p.squashX = dv.getFloat32(164, true);
+    p.squashY = dv.getFloat32(168, true);
+    p.runCycle = dv.getFloat32(172, true);
 
     for (let i = 0; i < snapshot.platformCount; i += 1) {
-      const b = 184 + i * 20;
+      const b = 200 + i * 20;
       const o = snapshot.platforms[i];
       o.x = dv.getFloat32(b, true);
       o.y = dv.getFloat32(b + 4, true);
@@ -174,7 +208,7 @@
     }
 
     for (let i = 0; i < snapshot.hazardCount; i += 1) {
-      const b = 664 + i * 20;
+      const b = 680 + i * 20;
       const o = snapshot.hazards[i];
       o.active = dv.getUint32(b, true);
       o.x = dv.getFloat32(b + 4, true);
@@ -184,7 +218,7 @@
     }
 
     for (let i = 0; i < snapshot.altarCount; i += 1) {
-      const b = 784 + i * 24;
+      const b = 800 + i * 24;
       const o = snapshot.altars[i];
       o.active = dv.getUint32(b, true);
       o.x = dv.getFloat32(b + 4, true);
@@ -195,7 +229,7 @@
     }
 
     for (let i = 0; i < snapshot.waterCount; i += 1) {
-      const b = 856 + i * 16;
+      const b = 872 + i * 16;
       const o = snapshot.waters[i];
       o.active = dv.getUint32(b, true);
       o.x = dv.getFloat32(b + 4, true);
@@ -204,7 +238,7 @@
     }
 
     for (let i = 0; i < snapshot.enemyCount; i += 1) {
-      const b = 1016 + i * 56;
+      const b = 1032 + i * 56;
       const o = snapshot.enemies[i];
       o.active = dv.getUint32(b, true);
       o.kind = dv.getUint32(b + 4, true);
@@ -218,23 +252,22 @@
       o.hitFlash = dv.getFloat32(b + 48, true);
     }
 
-    for (let i = 0; i < 4; i += 1) {
-      const b = 1688 + i * 36;
+    for (let i = 0; i < 8; i += 1) {
+      const b = 1704 + i * 40;
       const o = snapshot.waves[i];
       o.active = dv.getUint32(b, true);
       o.kind = dv.getUint32(b + 4, true);
       o.x = dv.getFloat32(b + 8, true);
       o.y = dv.getFloat32(b + 12, true);
       o.vx = dv.getFloat32(b + 16, true);
-      o.radius = dv.getFloat32(b + 20, true);
+      o.vy = dv.getFloat32(b + 20, true);
+      o.radius = dv.getFloat32(b + 24, true);
     }
   }
 
   function formatTime(sec) {
     const s = Math.max(0, Math.floor(sec));
-    const m = Math.floor(s / 60);
-    const rem = s % 60;
-    return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   }
 
   function announce(msg) {
@@ -249,10 +282,77 @@
     el.setAttribute('aria-hidden', show ? 'false' : 'true');
   }
 
+  function isFullscreenActive() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement || dom.frame.classList.contains('is-fullscreen'));
+  }
+
+  function syncFullscreenButton() {
+    const active = isFullscreenActive();
+    dom.btnFullscreen.setAttribute('aria-pressed', active ? 'true' : 'false');
+    dom.btnFullscreen.setAttribute('aria-label', active ? 'Sair da tela cheia' : 'Tela cheia');
+  }
+
+  async function enterFullscreenLandscape() {
+    dom.frame.classList.add('is-fullscreen');
+    const req = dom.frame.requestFullscreen || dom.frame.webkitRequestFullscreen;
+    if (req) {
+      try {
+        await req.call(dom.frame, { navigationUI: 'hide' });
+      } catch {
+        // Fallback CSS .is-fullscreen handles iOS Safari or restricted iframes
+      }
+    }
+    try {
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        await screen.orientation.lock('landscape');
+      }
+    } catch {
+      // Orientation lock is ignored on desktop or unsupported browsers
+    }
+    syncFullscreenButton();
+    requestAnimationFrame(() => renderer.resize());
+  }
+
+  async function exitFullscreen() {
+    dom.frame.classList.remove('is-fullscreen');
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (exit && (document.fullscreenElement || document.webkitFullscreenElement)) {
+      try {
+        await exit.call(document);
+      } catch {
+        // Ignore
+      }
+    }
+    try {
+      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+        screen.orientation.unlock();
+      }
+    } catch {
+      // Ignore
+    }
+    syncFullscreenButton();
+    requestAnimationFrame(() => renderer.resize());
+  }
+
+  function toggleFullscreen() {
+    if (isFullscreenActive()) {
+      exitFullscreen();
+    } else {
+      enterFullscreenLandscape();
+    }
+  }
+
   function syncSoundButton() {
     const on = !audio.isMuted();
     dom.btnSound.setAttribute('aria-pressed', on ? 'true' : 'false');
     dom.btnSound.setAttribute('aria-label', on ? 'Desativar som' : 'Ativar som');
+  }
+
+  function syncStageButtons() {
+    dom.btnStage1.classList.toggle('is-selected', selectedStage === STAGE_DESERT);
+    dom.btnStage1.setAttribute('aria-pressed', selectedStage === STAGE_DESERT ? 'true' : 'false');
+    dom.btnStage2.classList.toggle('is-selected', selectedStage === STAGE_VALLEY);
+    dom.btnStage2.setAttribute('aria-pressed', selectedStage === STAGE_VALLEY ? 'true' : 'false');
   }
 
   function syncHud() {
@@ -260,15 +360,24 @@
     const hpRatio = Math.max(0, Math.min(1, p.hp / Math.max(1, p.maxHp)));
     const armorRatio = Math.max(0, Math.min(1, p.armor / Math.max(1, p.maxArmor)));
     const staminaRatio = Math.max(0, Math.min(1, p.stamina / Math.max(1, p.maxStamina)));
+    const chargeNeed = p.weaponKind === 1 ? 0.34 : 0.38;
+    const stamNeed = p.weaponKind === 1 ? 24 : 32;
 
     dom.barHp.style.transform = `scaleX(${hpRatio.toFixed(3)})`;
     dom.barArmor.style.transform = `scaleX(${armorRatio.toFixed(3)})`;
     dom.barStamina.style.transform = `scaleX(${staminaRatio.toFixed(3)})`;
-    dom.barStamina.classList.toggle('is-charged', p.attackState === 2 && p.chargeTime >= 0.38 && p.stamina >= 32);
+    dom.barStamina.classList.toggle('is-charged', p.attackState === 2 && p.chargeTime >= chargeNeed && p.stamina >= stamNeed);
 
     dom.barHpRole.setAttribute('aria-valuenow', String(p.hp));
     dom.barArmorRole.setAttribute('aria-valuenow', String(p.armor));
     dom.barStaminaRole.setAttribute('aria-valuenow', String(Math.round(p.stamina)));
+
+    if (p.weaponKind !== lastWeaponShown) {
+      lastWeaponShown = p.weaponKind;
+      const isSling = p.weaponKind === 1;
+      dom.btnWeapon.setAttribute('data-weapon', isSling ? 'sling' : 'sword');
+      dom.weaponLabel.textContent = isSling ? 'Funda' : 'Espada';
+    }
 
     const sec = Math.floor(snapshot.elapsedTime);
     if (sec !== lastSecShown) {
@@ -284,6 +393,17 @@
     dom.altarToast.classList.toggle('is-visible', showToast);
     dom.altarToast.setAttribute('aria-hidden', showToast ? 'false' : 'true');
 
+    // Goliath boss bar
+    const showBoss = snapshot.phase === PHASE_PLAYING && snapshot.bossIndex >= 0 && snapshot.bossActive === 1;
+    dom.bossHud.classList.toggle('is-visible', showBoss);
+    dom.bossHud.setAttribute('aria-hidden', showBoss ? 'false' : 'true');
+    if (showBoss) {
+      const boss = snapshot.enemies[snapshot.bossIndex];
+      const br = Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp)));
+      dom.bossFill.style.transform = `scaleX(${br.toFixed(3)})`;
+      dom.bossStun.hidden = boss.aiState !== 4;
+    }
+
     if (snapshot.phase !== lastPhase) {
       lastPhase = snapshot.phase;
       toggleOverlay(dom.overlayTitle, snapshot.phase === PHASE_READY);
@@ -295,11 +415,14 @@
         for (let i = 0; i < snapshot.altarCount; i += 1) {
           if (snapshot.altars[i].activated === 1) lit += 1;
         }
+        const isStageOne = snapshot.stageId === STAGE_DESERT;
+        dom.victoryHeading.textContent = isStageOne ? 'Acampamento Alcançado' : 'Golias Derrotado';
+        dom.btnNextStage.hidden = !isStageOne;
         dom.finalTime.textContent = formatTime(snapshot.elapsedTime);
         dom.finalDefeated.textContent = `${snapshot.defeatedCount} / ${snapshot.totalEnemies}`;
         dom.finalAltars.textContent = `${lit} / ${snapshot.altarCount}`;
-        dom.btnRetry.focus({ preventScroll: true });
-        announce(`Acampamento alcançado em ${formatTime(snapshot.elapsedTime)}.`);
+        (isStageOne ? dom.btnNextStage : dom.btnRetry).focus({ preventScroll: true });
+        announce(isStageOne ? 'Fase 1 concluída. Vale de Elá desbloqueado.' : 'Golias derrotado. Vale de Elá concluído.');
       }
     }
   }
@@ -311,6 +434,8 @@
     if (ev & EVENT_LAND) { renderer.puffSand(p.x, p.y, 8); audio.playLand(); }
     if (ev & EVENT_STEP) { renderer.puffSand(p.x, p.y, 2); audio.playStep(); }
     if (ev & EVENT_SLASH) { audio.playSlash(); }
+    if (ev & EVENT_SLING) { audio.playSling(); }
+    if (ev & EVENT_WEAPON_SWITCH) { audio.playWeaponSwitch(); }
     if (ev & EVENT_CHARGE_READY) {
       renderer.burst(p.x, p.y - 30, 10, '#fff0b3', '#f1c475', 90, 2.5, -20);
       audio.playChargeReady();
@@ -319,6 +444,21 @@
       renderer.burst(p.x + p.facing * 26, p.y - 28, 16, '#fff3be', '#f2b857', 165, 3.8, 20);
       renderer.shake(5.5, 0.24);
       audio.playSpecial();
+    }
+    if (ev & EVENT_ANOINTED_STONE) {
+      renderer.burst(p.x + p.facing * 24, p.y - 34, 14, '#fff6c7', '#f1c475', 140, 3.2, 0);
+      renderer.shake(4.0, 0.16);
+      audio.playAnointedStone();
+    }
+    if (ev & EVENT_BOSS_STUN) {
+      renderer.burst(p.x + p.facing * 120, p.y - 72, 24, '#fff5bf', '#f1c475', 210, 4.2, 40);
+      renderer.shake(7.5, 0.34);
+      audio.playBossStun();
+      announce('Golias atordoado. Ataque com a espada.');
+    }
+    if (ev & EVENT_BOSS_SLAM) {
+      renderer.shake(7.0, 0.32);
+      audio.playBossSlam();
     }
     if (ev & EVENT_BLOCKED) {
       renderer.burst(p.x + p.facing * 42, p.y - 32, 10, '#fff3cd', '#d89b4f', 150, 2.5, 160);
@@ -361,16 +501,18 @@
     }
   }
 
-  function startNewRun() {
+  function startStageRun(stage) {
     audio.unlock();
-    if (document.activeElement === dom.btnStart || document.activeElement === dom.btnRetry) {
+    if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
       document.activeElement.blur();
     }
+    selectedStage = stage === STAGE_VALLEY ? STAGE_VALLEY : STAGE_DESERT;
+    syncStageButtons();
     if (!wasmExports) {
-      pendingStart = true;
+      pendingStartStage = selectedStage;
       return;
     }
-    pendingStart = false;
+    pendingStartStage = 0;
     held.left = false;
     held.right = false;
     held.jump = false;
@@ -378,9 +520,11 @@
     jumpQueued = false;
     atkPressQueued = false;
     atkReleaseQueued = false;
+    weaponSwitchQueued = false;
     lastSecShown = -1;
     lastDefeatedShown = -1;
-    wasmExports.game_start(statePtr);
+    lastWeaponShown = -1;
+    wasmExports.game_start_stage(statePtr, selectedStage);
     readSnapshot();
     syncHud();
     resumeLoop();
@@ -404,10 +548,12 @@
     if (held.attack) flags |= INPUT_ATTACK_HELD;
     if (atkPressQueued) flags |= INPUT_ATTACK_PRESSED;
     if (atkReleaseQueued) flags |= INPUT_ATTACK_RELEASED;
+    if (weaponSwitchQueued) flags |= INPUT_SWITCH_WEAPON;
 
     jumpQueued = false;
     atkPressQueued = false;
     atkReleaseQueued = false;
+    weaponSwitchQueued = false;
 
     const events = wasmExports.game_step(statePtr, dt, flags) >>> 0;
     readSnapshot();
@@ -425,27 +571,50 @@
     rafId = requestAnimationFrame(tick);
   }
 
+  // Pointer-capture multi-touch helper so holding move while jumping/slingshotting never drops input
   function bindTouch(btn, onDown, onUp) {
+    let activeId = null;
     btn.addEventListener('pointerdown', (ev) => {
       ev.preventDefault();
       audio.unlock();
+      if (activeId !== null) return;
+      activeId = ev.pointerId;
+      try {
+        btn.setPointerCapture(ev.pointerId);
+      } catch {
+        // Ignore if unsupported
+      }
       btn.classList.add('is-pressed');
       onDown();
     });
     const end = (ev) => {
-      if (ev) ev.preventDefault();
+      if (activeId === null || (ev && ev.pointerId !== activeId)) return;
+      activeId = null;
       btn.classList.remove('is-pressed');
       onUp();
     };
     btn.addEventListener('pointerup', end);
     btn.addEventListener('pointercancel', end);
-    btn.addEventListener('pointerleave', end);
+    btn.addEventListener('lostpointercapture', end);
   }
 
   function bindEvents() {
-    window.addEventListener('resize', () => {
+    const onResize = () => {
       renderer.resize();
       if (wasmExports) renderer.render(snapshot);
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
+
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement) dom.frame.classList.remove('is-fullscreen');
+      syncFullscreenButton();
+      onResize();
+    });
+    document.addEventListener('webkitfullscreenchange', () => {
+      if (!document.webkitFullscreenElement) dom.frame.classList.remove('is-fullscreen');
+      syncFullscreenButton();
+      onResize();
     });
 
     reducedMotionQuery.addEventListener('change', (ev) => {
@@ -473,8 +642,13 @@
         audio.unlock();
         if (!ev.repeat && !held.attack) atkPressQueued = true;
         held.attack = true;
+      } else if ((ev.code === 'KeyQ' || ev.code === 'Digit1' || ev.code === 'Digit2') && !ev.repeat) {
+        audio.unlock();
+        if (ev.code === 'KeyQ' || (ev.code === 'Digit1' && snapshot.player.weaponKind !== 0) || (ev.code === 'Digit2' && snapshot.player.weaponKind !== 1)) {
+          weaponSwitchQueued = true;
+        }
       } else if (ev.code === 'KeyR' && !ev.repeat) {
-        startNewRun();
+        startStageRun(snapshot.stageId || selectedStage);
       } else if (ev.code === 'KeyM' && !ev.repeat) {
         audio.unlock();
         audio.setMuted(!audio.isMuted());
@@ -483,21 +657,17 @@
     });
 
     window.addEventListener('keyup', (ev) => {
-      if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') {
-        held.left = false;
-      } else if (ev.code === 'ArrowRight' || ev.code === 'KeyD') {
-        held.right = false;
-      } else if (ev.code === 'Space' || ev.code === 'ArrowUp' || ev.code === 'KeyW') {
-        held.jump = false;
-      } else if (ev.code === 'KeyJ' || ev.code === 'KeyZ') {
+      if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') held.left = false;
+      else if (ev.code === 'ArrowRight' || ev.code === 'KeyD') held.right = false;
+      else if (ev.code === 'Space' || ev.code === 'ArrowUp' || ev.code === 'KeyW') held.jump = false;
+      else if (ev.code === 'KeyJ' || ev.code === 'KeyZ') {
         held.attack = false;
         atkReleaseQueued = true;
       }
     });
 
     dom.canvas.addEventListener('pointerdown', (ev) => {
-      if (snapshot.phase !== PHASE_PLAYING || ev.pointerType === 'touch') return;
-      if (ev.button !== 0) return;
+      if (snapshot.phase !== PHASE_PLAYING || ev.pointerType === 'touch' || ev.button !== 0) return;
       audio.unlock();
       if (!held.attack) atkPressQueued = true;
       held.attack = true;
@@ -512,6 +682,7 @@
 
     bindTouch(dom.touchLeft, () => { held.left = true; }, () => { held.left = false; });
     bindTouch(dom.touchRight, () => { held.right = true; }, () => { held.right = false; });
+    bindTouch(dom.touchWeapon, () => { weaponSwitchQueued = true; }, () => {});
     bindTouch(
       dom.touchJump,
       () => { held.jump = true; jumpQueued = true; },
@@ -523,9 +694,37 @@
       () => { if (held.attack) { held.attack = false; atkReleaseQueued = true; } }
     );
 
-    dom.btnStart.addEventListener('click', () => { dom.btnStart.blur(); startNewRun(); });
-    dom.btnRetry.addEventListener('click', () => { dom.btnRetry.blur(); startNewRun(); });
-    dom.btnRestart.addEventListener('click', () => { dom.btnRestart.blur(); startNewRun(); });
+    dom.btnWeapon.addEventListener('click', (ev) => {
+      if (ev.detail > 0) dom.btnWeapon.blur();
+      audio.unlock();
+      weaponSwitchQueued = true;
+    });
+
+    dom.btnStage1.addEventListener('click', () => {
+      selectedStage = STAGE_DESERT;
+      syncStageButtons();
+    });
+    dom.btnStage2.addEventListener('click', () => {
+      selectedStage = STAGE_VALLEY;
+      syncStageButtons();
+    });
+
+    dom.btnStart.addEventListener('click', () => {
+      if (isTouchDevice) enterFullscreenLandscape();
+      startStageRun(selectedStage);
+    });
+    dom.btnNextStage.addEventListener('click', () => startStageRun(STAGE_VALLEY));
+    dom.btnRetry.addEventListener('click', () => startStageRun(snapshot.stageId || selectedStage));
+    dom.btnRestart.addEventListener('click', () => startStageRun(snapshot.stageId || selectedStage));
+
+    dom.btnFullscreen.addEventListener('click', (ev) => {
+      if (ev.detail > 0) dom.btnFullscreen.blur();
+      toggleFullscreen();
+    });
+    dom.btnRotateFs.addEventListener('click', () => {
+      enterFullscreenLandscape();
+    });
+
     dom.btnSound.addEventListener('click', (ev) => {
       if (ev.detail > 0) dom.btnSound.blur();
       audio.unlock();
@@ -575,6 +774,8 @@
 
   async function init() {
     syncSoundButton();
+    syncStageButtons();
+    syncFullscreenButton();
     bindEvents();
 
     try {
@@ -597,7 +798,7 @@
       renderer.render(snapshot);
       resumeLoop();
 
-      if (pendingStart) startNewRun();
+      if (pendingStartStage > 0) startStageRun(pendingStartStage);
     } catch (err) {
       console.error('Erro ao iniciar Caminho do Deserto:', err);
       dom.overlayTitle.querySelector('.game-subtitle').textContent =

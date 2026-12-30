@@ -1,19 +1,30 @@
-// Canvas 2D renderer for Caminho do Deserto (logical 960x540 camera, HiDPI scaled).
-// Reuses the 5-layer Egyptian sunset parallax and GC-free particle ring buffers.
+// Canvas 2D renderer for Caminho do Deserto (Stage 1) & Vale de Elá (Stage 2).
+// Pre-allocated particle ring buffers avoid per-frame GC allocations for locked 60 FPS.
 
 (() => {
   const LOGICAL_W = 960;
   const LOGICAL_H = 540;
-  const MAX_PARTICLES = 128;
+  const MAX_PARTICLES = 140;
   const MAX_MOTES = 36;
 
+  const STAGE_VALLEY = 2;
+  const WEAPON_SLING = 1;
   const ATK_SLASH = 1;
   const ATK_CHARGE = 2;
+
   const ENEMY_SHIELD = 1;
+  const ENEMY_ARCHER = 2;
+  const ENEMY_GOLIATH = 3;
+
   const AI_TELEGRAPH = 1;
   const AI_ATTACK = 2;
   const AI_STAGGER = 4;
+  const AI_SLAM_TELEGRAPH = 5;
+
   const PROJ_SLING_STONE = 1;
+  const PROJ_ANOINTED_STONE = 2;
+  const PROJ_ENEMY_JAVELIN = 3;
+  const PROJ_BOSS_WAVE = 4;
 
   class DesertRenderer {
     constructor(canvas, reducedMotion = false) {
@@ -27,14 +38,12 @@
       this.shakeTime = 0;
       this.shakeAmp = 0;
 
-      // Pre-allocated particle ring buffer
       this.particles = new Array(MAX_PARTICLES);
       for (let i = 0; i < MAX_PARTICLES; i += 1) {
         this.particles[i] = { active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, size: 3, color: '#f2ca8f', grav: 90 };
       }
       this.pCursor = 0;
 
-      // Pre-allocated drifting sunset sand motes
       this.motes = new Array(MAX_MOTES);
       for (let i = 0; i < MAX_MOTES; i += 1) {
         const r1 = ((i * 9301 + 49297) % 233280) / 233280;
@@ -139,8 +148,15 @@
         if (m.x < -10) m.x = LOGICAL_W + 10;
       }
 
-      // Continuous golden sparks while David charges Corte da Uncao
-      if (snap.phase === 1 && snap.player.attackState === ATK_CHARGE && snap.player.chargeTime >= 0.38 && Math.random() < 0.65) {
+      const chargeNeed = snap.player.weaponKind === WEAPON_SLING ? 0.34 : 0.38;
+      const stamNeed = snap.player.weaponKind === WEAPON_SLING ? 24 : 32;
+      if (
+        snap.phase === 1 &&
+        snap.player.attackState === ATK_CHARGE &&
+        snap.player.chargeTime >= chargeNeed &&
+        snap.player.stamina >= stamNeed &&
+        Math.random() < 0.65
+      ) {
         this.spawn(
           snap.player.x + (Math.random() - 0.5) * 34,
           snap.player.y - 12 - Math.random() * 42,
@@ -153,10 +169,9 @@
         );
       }
 
-      // Gentle embers rising from activated Altars
       for (let i = 0; i < snap.altarCount; i += 1) {
         const a = snap.altars[i];
-        if (a.activated === 1 && Math.random() < 0.25) {
+        if (a.activated === 1 && Math.random() < 0.24) {
           this.spawn(
             a.x + (Math.random() - 0.5) * 20,
             a.y - 44,
@@ -201,21 +216,33 @@
       ctx.translate(this.offsetX + sx, this.offsetY + sy);
       ctx.scale(this.viewScale, this.viewScale);
 
+      const isValley = snap.stageId === STAGE_VALLEY;
       const cam = snap.cameraX;
       const parallax = this.reducedMotion ? 0 : cam;
 
-      // 5-layer Egyptian sunset parallax backdrop (reused from Fuga no Egito)
-      this.drawSky(ctx, snap.worldTime, parallax);
-      this.drawPyramids(ctx, parallax * 0.08);
-      this.drawDunes(ctx, parallax * 0.2, 392, 34, '#b85c38', '#cf7745', 0.5);
-      this.drawPalms(ctx, parallax * 0.24);
-      this.drawDunes(ctx, parallax * 0.42, 424, 22, '#d27e43', '#e4a35d', 2.1);
+      this.drawSky(ctx, snap.worldTime, parallax, isValley);
+      if (isValley) {
+        this.drawValleyRidges(ctx, parallax * 0.1);
+        this.drawDunes(ctx, parallax * 0.22, 396, 36, '#87332f', '#ba583c', 0.8);
+        this.drawPalms(ctx, parallax * 0.26);
+        this.drawDunes(ctx, parallax * 0.42, 426, 22, '#a94f35', '#de864b', 2.4);
+      } else {
+        this.drawPyramids(ctx, parallax * 0.08);
+        this.drawDunes(ctx, parallax * 0.2, 392, 34, '#b85c38', '#cf7745', 0.5);
+        this.drawPalms(ctx, parallax * 0.24);
+        this.drawDunes(ctx, parallax * 0.42, 424, 22, '#d27e43', '#e4a35d', 2.1);
+      }
 
-      // World space layer
       ctx.save();
       ctx.translate(-cam, 0);
 
-      this.drawPlatforms(ctx, snap, cam);
+      // Subtle shimmering brook inside Stage 2 ravines
+      if (isValley) {
+        ctx.fillStyle = 'rgba(72, 159, 176, 0.35)';
+        ctx.fillRect(cam - 120, 502, LOGICAL_W + 240, 120);
+      }
+
+      this.drawPlatforms(ctx, snap, cam, isValley);
       this.drawHazards(ctx, snap, cam);
       this.drawAltars(ctx, snap, cam);
       this.drawGoalCamp(ctx, snap);
@@ -226,29 +253,35 @@
       this.drawWorldParticles(ctx);
 
       ctx.restore();
-
-      // Atmospheric drifting sand motes in screen space
       this.drawMotes(ctx);
 
       ctx.restore();
     }
 
-    drawSky(ctx, worldTime, scroll) {
+    drawSky(ctx, worldTime, scroll, isValley) {
       const sky = ctx.createLinearGradient(0, -100, 0, 470);
-      sky.addColorStop(0, '#321b2d');
-      sky.addColorStop(0.28, '#6e303c');
-      sky.addColorStop(0.58, '#c55b3c');
-      sky.addColorStop(0.84, '#ee9b57');
-      sky.addColorStop(1, '#f8d38e');
+      if (isValley) {
+        sky.addColorStop(0, '#241426');
+        sky.addColorStop(0.28, '#5f2232');
+        sky.addColorStop(0.58, '#ab3c30');
+        sky.addColorStop(0.84, '#df7c47');
+        sky.addColorStop(1, '#f7c177');
+      } else {
+        sky.addColorStop(0, '#321b2d');
+        sky.addColorStop(0.28, '#6e303c');
+        sky.addColorStop(0.58, '#c55b3c');
+        sky.addColorStop(0.84, '#ee9b57');
+        sky.addColorStop(1, '#f8d38e');
+      }
       ctx.fillStyle = sky;
       ctx.fillRect(-160, -120, LOGICAL_W + 320, LOGICAL_H + 260);
 
-      const sunX = 685;
-      const sunY = 216;
+      const sunX = isValley ? 640 : 685;
+      const sunY = isValley ? 242 : 216;
       const pulse = this.reducedMotion ? 0 : Math.sin(worldTime * 0.65) * 4;
       const halo = ctx.createRadialGradient(sunX, sunY, 34, sunX, sunY, 215 + pulse);
-      halo.addColorStop(0, 'rgba(255, 244, 206, 0.5)');
-      halo.addColorStop(0.4, 'rgba(250, 187, 102, 0.22)');
+      halo.addColorStop(0, isValley ? 'rgba(255, 224, 168, 0.52)' : 'rgba(255, 244, 206, 0.5)');
+      halo.addColorStop(0.4, isValley ? 'rgba(232, 118, 62, 0.24)' : 'rgba(250, 187, 102, 0.22)');
       halo.addColorStop(1, 'rgba(238, 128, 66, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
@@ -256,18 +289,18 @@
       ctx.fill();
 
       const disk = ctx.createLinearGradient(sunX, sunY - 64, sunX, sunY + 64);
-      disk.addColorStop(0, '#fff5d1');
-      disk.addColorStop(0.65, '#f9d483');
-      disk.addColorStop(1, '#f09f56');
+      disk.addColorStop(0, '#fff0c4');
+      disk.addColorStop(0.65, isValley ? '#f5a55b' : '#f9d483');
+      disk.addColorStop(1, isValley ? '#dc6a42' : '#f09f56');
       ctx.fillStyle = disk;
       ctx.beginPath();
-      ctx.arc(sunX, sunY, 60, 0, Math.PI * 2);
+      ctx.arc(sunX, sunY, 58, 0, Math.PI * 2);
       ctx.fill();
 
       const drift = this.reducedMotion ? 0 : worldTime * 5 + scroll * 0.025;
-      this.drawCloud(ctx, ((220 - drift * 0.6) % 1260 + 1260) % 1260 - 150, 108, 114, 18, 0.16);
+      this.drawCloud(ctx, ((220 - drift * 0.6) % 1260 + 1260) % 1260 - 150, 108, 114, 18, 0.15);
       this.drawCloud(ctx, ((560 - drift * 0.45) % 1260 + 1260) % 1260 - 150, 78, 148, 16, 0.14);
-      this.drawCloud(ctx, ((890 - drift * 0.8) % 1260 + 1260) % 1260 - 150, 152, 92, 13, 0.17);
+      this.drawCloud(ctx, ((890 - drift * 0.8) % 1260 + 1260) % 1260 - 150, 152, 92, 13, 0.16);
     }
 
     drawCloud(ctx, x, y, w, h, alpha) {
@@ -277,6 +310,30 @@
       ctx.ellipse(x - w * 0.25, y + 3, w * 0.28, h * 0.42, 0, 0, Math.PI * 2);
       ctx.ellipse(x + w * 0.24, y + 2, w * 0.3, h * 0.44, 0, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    drawValleyRidges(ctx, offset) {
+      const span = 1280;
+      const baseShift = -((offset % span) + span) % span;
+      ctx.fillStyle = '#53202d';
+      for (let rep = 0; rep < 2; rep += 1) {
+        const ox = baseShift + rep * span;
+        ctx.beginPath();
+        ctx.moveTo(ox - 60, 440);
+        ctx.lineTo(ox + 90, 290);
+        ctx.lineTo(ox + 260, 315);
+        ctx.lineTo(ox + 420, 240);
+        ctx.lineTo(ox + 600, 330);
+        ctx.lineTo(ox + 770, 265);
+        ctx.lineTo(ox + 950, 318);
+        ctx.lineTo(ox + 1140, 250);
+        ctx.lineTo(ox + 1320, 440);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Faint distant pyramid on far horizon
+      const px = baseShift + 520;
+      this.drawPyramid(ctx, px, 410, 150, 86, '#481b28', '#96423a');
     }
 
     drawPyramids(ctx, offset) {
@@ -387,53 +444,53 @@
       }
     }
 
-    drawPlatforms(ctx, snap, cam) {
+    drawPlatforms(ctx, snap, cam, isValley) {
+      const topCol = isValley ? '#e6a870' : '#efc079';
+      const midCol = isValley ? '#b86842' : '#d9934d';
+      const botCol = isValley ? '#6b2f24' : '#8c4427';
+      const rimCol = isValley ? '#f8d29c' : '#fae1ae';
+
       for (let i = 0; i < snap.platformCount; i += 1) {
         const p = snap.platforms[i];
         if (p.x + p.w < cam - 160 || p.x > cam + LOGICAL_W + 160) continue;
 
         if (p.kind === 0) {
           const g = ctx.createLinearGradient(0, p.y, 0, p.y + 160);
-          g.addColorStop(0, '#efc079');
-          g.addColorStop(0.18, '#d9934d');
-          g.addColorStop(1, '#8c4427');
+          g.addColorStop(0, topCol);
+          g.addColorStop(0.18, midCol);
+          g.addColorStop(1, botCol);
           ctx.fillStyle = g;
           ctx.fillRect(p.x, p.y, p.w, p.h + 40);
 
-          // Sunlit stone/sand top lip
-          ctx.fillStyle = '#fae1ae';
+          ctx.fillStyle = rimCol;
           ctx.fillRect(p.x, p.y, p.w, 4);
 
-          // Subtle side bevel on ravines
-          ctx.fillStyle = 'rgba(72, 32, 18, 0.34)';
+          ctx.fillStyle = 'rgba(58, 22, 16, 0.36)';
           ctx.fillRect(p.x, p.y + 4, 8, p.h);
           ctx.fillRect(p.x + p.w - 8, p.y + 4, 8, p.h);
 
-          // Carved sandstone texture lines
-          ctx.fillStyle = 'rgba(118, 56, 30, 0.2)';
+          ctx.fillStyle = 'rgba(118, 56, 30, 0.22)';
           for (let sx = p.x + 28; sx < p.x + p.w - 30; sx += 96) {
             ctx.fillRect(sx, p.y + 22, 42, 3);
             ctx.fillRect(sx + 26, p.y + 44, 28, 3);
           }
         } else {
-          // Elevated carved sandstone ruin ledge
           ctx.fillStyle = 'rgba(58, 24, 14, 0.28)';
           ctx.beginPath();
           ctx.roundRect(p.x + 4, p.y + 5, p.w, p.h, 6);
           ctx.fill();
 
           const g = ctx.createLinearGradient(0, p.y, 0, p.y + p.h);
-          g.addColorStop(0, '#e3a562');
-          g.addColorStop(1, '#8f4729');
+          g.addColorStop(0, isValley ? '#cf8354' : '#e3a562');
+          g.addColorStop(1, isValley ? '#733528' : '#8f4729');
           ctx.fillStyle = g;
           ctx.beginPath();
           ctx.roundRect(p.x, p.y, p.w, p.h, 6);
           ctx.fill();
 
-          ctx.fillStyle = '#f8dfa8';
+          ctx.fillStyle = rimCol;
           ctx.fillRect(p.x + 4, p.y + 1, p.w - 8, 4);
 
-          // Stone block joints
           ctx.strokeStyle = 'rgba(78, 34, 18, 0.35)';
           ctx.lineWidth = 1.5;
           for (let bx = p.x + 44; bx < p.x + p.w - 16; bx += 44) {
@@ -450,7 +507,6 @@
       for (let i = 0; i < snap.hazardCount; i += 1) {
         const h = snap.hazards[i];
         if (h.active === 0 || h.x + h.w < cam - 100 || h.x > cam + LOGICAL_W + 100) continue;
-        // Bronze spear spikes embedded in desert floor
         const count = Math.max(3, Math.floor(h.w / 16));
         const step = h.w / count;
         for (let k = 0; k < count; k += 1) {
@@ -481,7 +537,6 @@
         const x = a.x;
         const y = a.y;
 
-        // Ambient golden aura when lit
         if (a.activated === 1) {
           const boost = a.glow_timer > 0 ? 1 + a.glow_timer * 0.35 : 1;
           const aura = ctx.createRadialGradient(x, y - 48, 8, x, y - 48, 86 * boost);
@@ -494,13 +549,11 @@
           ctx.fill();
         }
 
-        // Ground shadow
         ctx.fillStyle = 'rgba(66, 28, 16, 0.32)';
         ctx.beginPath();
         ctx.ellipse(x, y + 2, 30, 6, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Stepped carved stone altar
         ctx.fillStyle = a.activated === 1 ? '#8c6950' : '#6c5243';
         ctx.beginPath();
         ctx.roundRect(x - 24, y - 12, 48, 12, 3);
@@ -514,7 +567,6 @@
         ctx.roundRect(x - 20, y - 42, 40, 9, 3);
         ctx.fill();
 
-        // Golden flame when activated
         if (a.activated === 1) {
           const flick = this.reducedMotion ? 0 : Math.sin(snap.worldTime * 11 + i * 2) * 3.5;
           ctx.fillStyle = '#f08a38';
@@ -544,7 +596,6 @@
         const x = w.x;
         const y = w.y + bob;
 
-        // Oasis cyan glow halo
         const glow = ctx.createRadialGradient(x, y, 4, x, y, 28);
         glow.addColorStop(0, 'rgba(116, 212, 224, 0.45)');
         glow.addColorStop(1, 'rgba(91, 176, 189, 0)');
@@ -553,7 +604,6 @@
         ctx.arc(x, y, 28, 0, Math.PI * 2);
         ctx.fill();
 
-        // Stylized water droplet / glowing jug
         ctx.fillStyle = '#489fb0';
         ctx.beginPath();
         ctx.moveTo(x, y - 14);
@@ -573,15 +623,16 @@
     drawGoalCamp(ctx, snap) {
       const x = snap.goalX;
       const y = snap.goalY;
+      const locked = snap.bossIndex >= 0 && snap.bossActive !== 2;
 
-      // Soft beacon beam
-      const beam = ctx.createLinearGradient(x, y - 220, x, y);
-      beam.addColorStop(0, 'rgba(255, 228, 150, 0)');
-      beam.addColorStop(1, 'rgba(255, 220, 130, 0.34)');
-      ctx.fillStyle = beam;
-      ctx.fillRect(x - 42, y - 220, 84, 220);
+      if (!locked) {
+        const beam = ctx.createLinearGradient(x, y - 220, x, y);
+        beam.addColorStop(0, 'rgba(255, 228, 150, 0)');
+        beam.addColorStop(1, 'rgba(255, 220, 130, 0.34)');
+        ctx.fillStyle = beam;
+        ctx.fillRect(x - 42, y - 220, 84, 220);
+      }
 
-      // Camp tent behind portal
       ctx.fillStyle = '#8b432b';
       ctx.beginPath();
       ctx.moveTo(x - 2, y);
@@ -597,31 +648,133 @@
       ctx.closePath();
       ctx.fill();
 
-      // Victory arch pillars
-      ctx.fillStyle = '#744835';
+      ctx.fillStyle = locked ? '#4a322a' : '#744835';
       ctx.fillRect(x - 46, y - 116, 18, 116);
       ctx.fillRect(x + 28, y - 116, 18, 116);
-      ctx.fillStyle = '#c9935f';
+      ctx.fillStyle = locked ? '#705042' : '#c9935f';
       ctx.beginPath();
       ctx.roundRect(x - 54, y - 130, 108, 18, 5);
       ctx.fill();
 
-      // Banner waving softly in sunset breeze
-      const wave = this.reducedMotion ? 0 : Math.sin(snap.worldTime * 3.8) * 6;
-      ctx.fillStyle = '#f1c475';
+      if (!locked) {
+        const wave = this.reducedMotion ? 0 : Math.sin(snap.worldTime * 3.8) * 6;
+        ctx.fillStyle = '#f1c475';
+        ctx.beginPath();
+        ctx.moveTo(x - 30, y - 112);
+        ctx.quadraticCurveTo(x - 10, y - 96 + wave, x + 30, y - 112);
+        ctx.lineTo(x + 30, y - 104);
+        ctx.quadraticCurveTo(x - 10, y - 88 + wave, x - 30, y - 104);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    drawGoliath(ctx, e, worldTime) {
+      const flash = e.hitFlash > 0;
+      const stunned = e.aiState === AI_STAGGER;
+      const slamTele = e.aiState === AI_SLAM_TELEGRAPH;
+      const stride = stunned ? 0 : Math.sin(worldTime * 6.5) * (Math.abs(e.vx) > 5 ? 10 : 2);
+
+      ctx.fillStyle = 'rgba(48, 18, 12, 0.38)';
       ctx.beginPath();
-      ctx.moveTo(x - 30, y - 112);
-      ctx.quadraticCurveTo(x - 10, y - 96 + wave, x + 30, y - 112);
-      ctx.lineTo(x + 30, y - 104);
-      ctx.quadraticCurveTo(x - 10, y - 88 + wave, x - 30, y - 104);
+      ctx.ellipse(e.x, e.y + 3, 40, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(e.x, e.y + (stunned ? 12 : 0));
+      ctx.scale(e.facing, 1);
+      if (stunned) ctx.rotate(-0.18);
+
+      // Towering legs
+      ctx.strokeStyle = '#2d1a16';
+      ctx.lineWidth = 11;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-14, -36);
+      ctx.lineTo(-16 - stride, -4);
+      ctx.moveTo(14, -36);
+      ctx.lineTo(16 + stride, -4);
+      ctx.stroke();
+
+      // Bronze armored torso
+      ctx.fillStyle = flash ? '#fff0cf' : '#6f422b';
+      ctx.beginPath();
+      ctx.roundRect(-28, -88, 56, 56, 12);
+      ctx.fill();
+      // Scale armor chest plate
+      ctx.fillStyle = flash ? '#ffe2b3' : '#b27b43';
+      ctx.beginPath();
+      ctx.roundRect(-20, -80, 40, 34, 8);
+      ctx.fill();
+      // Crimson war sash
+      ctx.fillStyle = '#9c2d23';
+      ctx.fillRect(-26, -48, 52, 9);
+
+      // Head & towering bronze helmet
+      ctx.fillStyle = flash ? '#fff6e0' : '#a97450';
+      ctx.beginPath();
+      ctx.arc(2, -96, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#8b5e36';
+      ctx.beginPath();
+      ctx.arc(2, -98, 16.5, Math.PI * 0.9, Math.PI * 0.1, false);
+      ctx.fill();
+      // Tall crimson plume
+      ctx.fillStyle = '#b9372a';
+      ctx.beginPath();
+      ctx.ellipse(-4, -116, 16, 7.5, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Giant weaver's beam spear
+      const spearAngle = slamTele ? -1.45 : e.aiState === AI_TELEGRAPH ? -0.95 : e.aiState === AI_ATTACK ? 0.18 : -0.35;
+      ctx.save();
+      ctx.translate(18, -62);
+      ctx.rotate(spearAngle);
+      ctx.strokeStyle = '#3f2217';
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.moveTo(-24, 0);
+      ctx.lineTo(54, 0);
+      ctx.stroke();
+      ctx.fillStyle = slamTele || e.aiState === AI_TELEGRAPH ? '#ffd68a' : '#d8ba92';
+      ctx.beginPath();
+      ctx.moveTo(50, -8);
+      ctx.lineTo(74, 0);
+      ctx.lineTo(50, 8);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
+
+      // Massive bronze shoulder shield
+      ctx.fillStyle = flash ? '#fff1cb' : '#7f512e';
+      ctx.beginPath();
+      ctx.roundRect(18, -82, 18, 66, 7);
+      ctx.fill();
+      ctx.fillStyle = '#d9a45f';
+      ctx.fillRect(24, -76, 5, 54);
+      ctx.restore();
+
+      // Radiant spinning stun stars above Goliath when hit by Pedra Ungida
+      if (stunned) {
+        for (let s = 0; s < 3; s += 1) {
+          const ang = worldTime * 5.2 + s * (Math.PI * 2 / 3);
+          ctx.fillStyle = '#ffe99a';
+          ctx.beginPath();
+          ctx.arc(e.x + Math.cos(ang) * 26, e.y - 108 + Math.sin(ang) * 6, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
     drawEnemies(ctx, snap, cam) {
       for (let i = 0; i < snap.enemyCount; i += 1) {
         const e = snap.enemies[i];
-        if (e.active === 0 || e.x < cam - 120 || e.x > cam + LOGICAL_W + 120) continue;
+        if (e.active === 0 || e.x < cam - 140 || e.x > cam + LOGICAL_W + 140) continue;
+
+        if (e.kind === ENEMY_GOLIATH) {
+          this.drawGoliath(ctx, e, snap.worldTime);
+          continue;
+        }
 
         ctx.fillStyle = 'rgba(62, 24, 14, 0.32)';
         ctx.beginPath();
@@ -629,18 +782,15 @@
         ctx.fill();
 
         const isShield = e.kind === ENEMY_SHIELD;
+        const isArcher = e.kind === ENEMY_ARCHER;
         const flash = e.hitFlash > 0;
         const stride = e.aiState === AI_STAGGER ? 0 : Math.sin(snap.worldTime * 9 + i) * (Math.abs(e.vx) > 5 ? 7 : 1.5);
 
         ctx.save();
         ctx.translate(e.x, e.y);
         ctx.scale(e.facing, 1);
+        if (e.aiState === AI_STAGGER) ctx.rotate(-0.14);
 
-        if (e.aiState === AI_STAGGER) {
-          ctx.rotate(-0.14);
-        }
-
-        // Legs
         ctx.strokeStyle = '#2d1a16';
         ctx.lineWidth = 5.5;
         ctx.lineCap = 'round';
@@ -651,52 +801,66 @@
         ctx.lineTo(8 + stride, -2);
         ctx.stroke();
 
-        // Armored torso
-        ctx.fillStyle = flash ? '#fff0cf' : (isShield ? '#54352d' : '#66342b');
+        ctx.fillStyle = flash ? '#fff0cf' : isArcher ? '#4d3a3a' : isShield ? '#54352d' : '#66342b';
         ctx.beginPath();
         ctx.roundRect(isShield ? -16 : -13, -44, isShield ? 32 : 26, 28, 7);
         ctx.fill();
 
-        // Crimson Philistine sash
-        ctx.fillStyle = flash ? '#ffe2b3' : '#a8362a';
+        ctx.fillStyle = flash ? '#ffe2b3' : isArcher ? '#c89b49' : '#a8362a';
         ctx.fillRect(isShield ? -15 : -12, -26, isShield ? 30 : 24, 6);
 
-        // Head & crested bronze helm
         ctx.fillStyle = flash ? '#fff6e0' : '#b47f5a';
         ctx.beginPath();
         ctx.arc(1, -50, 9.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = flash ? '#fff0cf' : '#7b5539';
+        ctx.fillStyle = flash ? '#fff0cf' : isArcher ? '#5a3a33' : '#7b5539';
         ctx.beginPath();
         ctx.arc(1, -52, 10.5, Math.PI, 0, false);
         ctx.fill();
-        // Helm crest
-        ctx.fillStyle = '#a8362a';
-        ctx.beginPath();
-        ctx.ellipse(-2, -62, 10, 4.5, -0.25, 0, Math.PI * 2);
-        ctx.fill();
 
-        // Weapon (raises clearly during AI_TELEGRAPH!)
-        const spearAngle = e.aiState === AI_TELEGRAPH ? -1.05 : e.aiState === AI_ATTACK ? 0.12 : -0.28;
-        ctx.save();
-        ctx.translate(8, -32);
-        ctx.rotate(spearAngle);
-        ctx.strokeStyle = '#4a2b1c';
-        ctx.lineWidth = 3.6;
-        ctx.beginPath();
-        ctx.moveTo(-10, 0);
-        ctx.lineTo(30, 0);
-        ctx.stroke();
-        ctx.fillStyle = e.aiState === AI_TELEGRAPH ? '#ffd68a' : '#d2b48c';
-        ctx.beginPath();
-        ctx.moveTo(28, -4.5);
-        ctx.lineTo(42, 0);
-        ctx.lineTo(28, 4.5);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
+        if (!isArcher) {
+          ctx.fillStyle = '#a8362a';
+          ctx.beginPath();
+          ctx.ellipse(-2, -62, 10, 4.5, -0.25, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
-        // Tall bronze tower shield for ENEMY_SHIELD
+        if (isArcher) {
+          // Drawn bow / javelin telegraph
+          ctx.strokeStyle = e.aiState === AI_TELEGRAPH ? '#ffd68a' : '#8b5e36';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(10, -32, 14, -Math.PI * 0.45, Math.PI * 0.45);
+          ctx.stroke();
+          if (e.aiState === AI_TELEGRAPH) {
+            ctx.strokeStyle = '#ffe9b8';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(4, -32);
+            ctx.lineTo(30, -32);
+            ctx.stroke();
+          }
+        } else {
+          const spearAngle = e.aiState === AI_TELEGRAPH ? -1.05 : e.aiState === AI_ATTACK ? 0.12 : -0.28;
+          ctx.save();
+          ctx.translate(8, -32);
+          ctx.rotate(spearAngle);
+          ctx.strokeStyle = '#4a2b1c';
+          ctx.lineWidth = 3.6;
+          ctx.beginPath();
+          ctx.moveTo(-10, 0);
+          ctx.lineTo(30, 0);
+          ctx.stroke();
+          ctx.fillStyle = e.aiState === AI_TELEGRAPH ? '#ffd68a' : '#d2b48c';
+          ctx.beginPath();
+          ctx.moveTo(28, -4.5);
+          ctx.lineTo(42, 0);
+          ctx.lineTo(28, 4.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
         if (isShield) {
           ctx.fillStyle = flash ? '#fff1cb' : '#8b5e36';
           ctx.beginPath();
@@ -713,7 +877,6 @@
 
         ctx.restore();
 
-        // Minimal world-space HP bar only when damaged
         if (e.hp < e.maxHp) {
           const bw = 38;
           const pct = Math.max(0, e.hp / e.maxHp);
@@ -727,20 +890,21 @@
 
     drawDavid(ctx, snap) {
       const p = snap.player;
+      const isSling = p.weaponKind === WEAPON_SLING;
+      const chargeNeed = isSling ? 0.34 : 0.38;
+      const stamNeed = isSling ? 24 : 32;
 
-      // Ground contact shadow
       ctx.fillStyle = 'rgba(62, 24, 14, 0.34)';
       ctx.beginPath();
       ctx.ellipse(p.x, p.y + 2, 17, 4.8, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Charge aura behind David when holding attack
-      const chargePct = p.attackState === ATK_CHARGE ? Math.min(1, p.chargeTime / 0.38) : 0;
-      const chargeReady = chargePct >= 1 && p.stamina >= 32;
+      const chargePct = p.attackState === ATK_CHARGE ? Math.min(1, p.chargeTime / chargeNeed) : 0;
+      const chargeReady = chargePct >= 1 && p.stamina >= stamNeed;
       if (chargePct > 0.12) {
         const r = 24 + chargePct * 24 + (chargeReady && !this.reducedMotion ? Math.sin(snap.worldTime * 16) * 4 : 0);
         const aura = ctx.createRadialGradient(p.x, p.y - 28, 6, p.x, p.y - 28, r);
-        aura.addColorStop(0, chargeReady ? 'rgba(255, 236, 150, 0.72)' : 'rgba(241, 196, 117, 0.32)');
+        aura.addColorStop(0, chargeReady ? 'rgba(255, 236, 150, 0.74)' : 'rgba(241, 196, 117, 0.32)');
         aura.addColorStop(1, 'rgba(241, 196, 117, 0)');
         ctx.fillStyle = aura;
         ctx.beginPath();
@@ -757,7 +921,6 @@
       const stride = p.onGround === 1 ? Math.sin(p.runCycle) * (Math.abs(p.vx) > 25 ? 9 : 1.2) : 7;
       const cloakFlow = Math.sin(snap.worldTime * 6.5) * 4 - Math.min(10, Math.abs(p.vx) * 0.035);
 
-      // Flowing terracotta shepherd cloak
       ctx.fillStyle = p.hitFlash > 0 ? '#fff1d6' : '#bf4e2e';
       ctx.beginPath();
       ctx.moveTo(-6, -40);
@@ -766,7 +929,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // Legs
       ctx.strokeStyle = '#3b241d';
       ctx.lineWidth = 4.8;
       ctx.lineCap = 'round';
@@ -777,17 +939,14 @@
       ctx.lineTo(7 + stride, -2);
       ctx.stroke();
 
-      // Ivory shepherd tunic
       ctx.fillStyle = p.hitFlash > 0 ? '#fff8ea' : '#f4e4c7';
       ctx.beginPath();
       ctx.roundRect(-11, -43, 22, 27, 6);
       ctx.fill();
 
-      // Gold belt sash
       ctx.fillStyle = '#d9a452';
       ctx.fillRect(-11, -26, 22, 4.5);
 
-      // Head & dark curls
       ctx.fillStyle = '#c88c63';
       ctx.beginPath();
       ctx.arc(1, -49, 9.2, 0, Math.PI * 2);
@@ -796,44 +955,59 @@
       ctx.beginPath();
       ctx.arc(-1, -52, 9.8, Math.PI * 0.9, Math.PI * 2.05, false);
       ctx.fill();
-      // Eye
       ctx.fillStyle = '#24130f';
       ctx.beginPath();
       ctx.arc(5.5, -49, 1.6, 0, Math.PI * 2);
       ctx.fill();
 
-      // Bronze-gold sword
-      const swordAngle =
-        p.attackState === ATK_SLASH
-          ? 0.25 - (0.19 - p.attackTimer) * 2.8
-          : p.attackState === ATK_CHARGE
-            ? -1.25
-            : -0.35;
-      ctx.save();
-      ctx.translate(9, -30);
-      ctx.rotate(swordAngle);
-      ctx.fillStyle = chargeReady ? '#fff0ad' : '#e6d4b3';
-      ctx.beginPath();
-      ctx.moveTo(0, -2.6);
-      ctx.lineTo(30, -1.8);
-      ctx.lineTo(36, 0);
-      ctx.lineTo(30, 1.8);
-      ctx.lineTo(0, 2.6);
-      ctx.closePath();
-      ctx.fill();
-      // Guard & hilt
-      ctx.fillStyle = '#b97e38';
-      ctx.fillRect(-2, -6, 4.5, 12);
-      ctx.restore();
-
-      // Quick slash arc trail
-      if (p.attackState === ATK_SLASH) {
-        ctx.strokeStyle = 'rgba(255, 240, 190, 0.85)';
-        ctx.lineWidth = 5;
-        ctx.lineCap = 'round';
+      if (isSling) {
+        // Spinning leather sling cord overhead when charging Pedra Ungida
+        const spin = p.attackState === ATK_CHARGE ? snap.worldTime * 22 : -0.6;
+        const handX = 11;
+        const handY = -32;
+        const stoneX = handX + Math.cos(spin) * (p.attackState === ATK_CHARGE ? 20 : 12);
+        const stoneY = handY + Math.sin(spin) * (p.attackState === ATK_CHARGE ? 18 : 10);
+        ctx.strokeStyle = '#6c4228';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(10, -28, 44, -0.95, 0.72);
+        ctx.moveTo(handX, handY);
+        ctx.lineTo(stoneX, stoneY);
         ctx.stroke();
+        ctx.fillStyle = chargeReady ? '#fff09e' : '#d8c29d';
+        ctx.beginPath();
+        ctx.arc(stoneX, stoneY, chargeReady ? 5.2 : 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const swordAngle =
+          p.attackState === ATK_SLASH
+            ? 0.25 - (0.19 - p.attackTimer) * 2.8
+            : p.attackState === ATK_CHARGE
+              ? -1.25
+              : -0.35;
+        ctx.save();
+        ctx.translate(9, -30);
+        ctx.rotate(swordAngle);
+        ctx.fillStyle = chargeReady ? '#fff0ad' : '#e6d4b3';
+        ctx.beginPath();
+        ctx.moveTo(0, -2.6);
+        ctx.lineTo(30, -1.8);
+        ctx.lineTo(36, 0);
+        ctx.lineTo(30, 1.8);
+        ctx.lineTo(0, 2.6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#b97e38';
+        ctx.fillRect(-2, -6, 4.5, 12);
+        ctx.restore();
+
+        if (p.attackState === ATK_SLASH) {
+          ctx.strokeStyle = 'rgba(255, 240, 190, 0.85)';
+          ctx.lineWidth = 5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(10, -28, 44, -0.95, 0.72);
+          ctx.stroke();
+        }
       }
 
       ctx.restore();
@@ -849,13 +1023,66 @@
         ctx.scale(dir, 1);
 
         if (w.kind === PROJ_SLING_STONE) {
-          // Pre-wired visual for future sling projectile
-          ctx.fillStyle = '#d7b98f';
+          ctx.fillStyle = '#e6cfad';
           ctx.beginPath();
-          ctx.arc(0, 0, w.radius * 0.7, 0, Math.PI * 2);
+          ctx.arc(0, 0, w.radius * 0.78, 0, Math.PI * 2);
           ctx.fill();
+          ctx.strokeStyle = 'rgba(250, 241, 223, 0.42)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(-16, 0);
+          ctx.lineTo(-4, 0);
+          ctx.stroke();
+        } else if (w.kind === PROJ_ANOINTED_STONE) {
+          const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 28);
+          glow.addColorStop(0, 'rgba(255, 246, 178, 0.95)');
+          glow.addColorStop(1, 'rgba(241, 180, 68, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, 28, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#ffe58f';
+          ctx.lineWidth = 6;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-36, 0);
+          ctx.lineTo(0, 0);
+          ctx.stroke();
+
+          ctx.fillStyle = '#fff9d9';
+          ctx.beginPath();
+          ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (w.kind === PROJ_ENEMY_JAVELIN) {
+          ctx.strokeStyle = '#5c3123';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(-18, 0);
+          ctx.lineTo(14, 0);
+          ctx.stroke();
+          ctx.fillStyle = '#e5bc82';
+          ctx.beginPath();
+          ctx.moveTo(10, -4.5);
+          ctx.lineTo(22, 0);
+          ctx.lineTo(10, 4.5);
+          ctx.closePath();
+          ctx.fill();
+        } else if (w.kind === PROJ_BOSS_WAVE) {
+          ctx.fillStyle = '#c85832';
+          ctx.beginPath();
+          ctx.moveTo(-22, 18);
+          ctx.quadraticCurveTo(0, -34, 24, 18);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#f8d288';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.moveTo(-20, 14);
+          ctx.quadraticCurveTo(0, -28, 22, 14);
+          ctx.stroke();
         } else {
-          // Radiant golden crescent shockwave (Corte da Uncao)
+          // Corte da Uncao golden crescent wave
           const r = w.radius;
           const glow = ctx.createRadialGradient(0, 0, r * 0.25, 0, 0, r * 1.45);
           glow.addColorStop(0, 'rgba(255, 236, 156, 0.75)');
