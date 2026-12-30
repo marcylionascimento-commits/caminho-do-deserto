@@ -25,6 +25,7 @@
 
   const LOGICAL_W = 960;
   const LOGICAL_H = 540;
+  const LOGICAL_GROUND_Y = 440;
   const MAX_PARTICLES = 140;
   const MAX_MOTES = 36;
 
@@ -71,7 +72,7 @@
         const r2 = ((i * 4231 + 1723) % 997) / 997;
         const r3 = ((i * 7919 + 313) % 991) / 991;
         this.motes[i] = {
-          x: r1 * LOGICAL_W,
+          x: r1 * (LOGICAL_W + 460),
           y: 64 + r2 * 390,
           r: 1.1 + r3 * 2.1,
           speed: 24 + r3 * 46,
@@ -95,11 +96,27 @@
       this.canvas.width = Math.round(cssW * this.dpr);
       this.canvas.height = Math.round(cssH * this.dpr);
 
-      const scaleX = cssW / LOGICAL_W;
-      const scaleY = cssH / LOGICAL_H;
-      this.viewScale = Math.max(scaleX, scaleY);
-      this.offsetX = (cssW - LOGICAL_W * this.viewScale) * 0.5;
-      this.offsetY = (cssH - LOGICAL_H * this.viewScale) * 0.62;
+      const touchActive =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(pointer: coarse), (max-width: 900px)').matches;
+
+      if (touchActive) {
+        if (cssW > cssH) {
+          this.viewScale = cssH / 615;
+          this.offsetY = cssH * 0.68 - LOGICAL_GROUND_Y * this.viewScale;
+          this.offsetX = Math.min(0, (cssW - LOGICAL_W * this.viewScale) * 0.5);
+        } else {
+          this.viewScale = cssH / 630;
+          this.offsetY = cssH * 0.66 - LOGICAL_GROUND_Y * this.viewScale;
+          this.offsetX = Math.min(0, (cssW - LOGICAL_W * this.viewScale) * 0.25);
+        }
+      } else {
+        const scaleX = cssW / LOGICAL_W;
+        const scaleY = cssH / LOGICAL_H;
+        this.viewScale = Math.max(scaleX, scaleY);
+        this.offsetX = (cssW - LOGICAL_W * this.viewScale) * 0.5;
+        this.offsetY = (cssH - LOGICAL_H * this.viewScale) * 0.62;
+      }
     }
 
     shake(amp, duration) {
@@ -166,7 +183,7 @@
         const m = this.motes[i];
         m.x -= m.speed * dt * motionScale;
         m.y += Math.sin(snap.worldTime * 1.3 + m.phase) * 5 * dt * motionScale;
-        if (m.x < -10) m.x = LOGICAL_W + 10;
+        if (m.x < -20) m.x = LOGICAL_W + 440;
       }
 
       const chargeNeed = snap.player.weaponKind === WEAPON_SLING ? 0.34 : 0.38;
@@ -260,7 +277,7 @@
       // Subtle shimmering brook inside Stage 2 ravines
       if (isValley) {
         ctx.fillStyle = 'rgba(72, 159, 176, 0.35)';
-        ctx.fillRect(cam - 120, 502, LOGICAL_W + 240, 120);
+        ctx.fillRect(cam - 400, 488, LOGICAL_W + 960, 320);
       }
 
       this.drawPlatforms(ctx, snap, cam, isValley);
@@ -280,7 +297,7 @@
     }
 
     drawSky(ctx, worldTime, scroll, isValley) {
-      const sky = ctx.createLinearGradient(0, -100, 0, 470);
+      const sky = ctx.createLinearGradient(0, -140, 0, 470);
       if (isValley) {
         sky.addColorStop(0, '#241426');
         sky.addColorStop(0.28, '#5f2232');
@@ -295,7 +312,7 @@
         sky.addColorStop(1, '#f8d38e');
       }
       ctx.fillStyle = sky;
-      ctx.fillRect(-160, -120, LOGICAL_W + 320, LOGICAL_H + 260);
+      ctx.fillRect(-400, -180, LOGICAL_W + 960, LOGICAL_H + 460);
 
       const sunX = isValley ? 640 : 685;
       const sunY = isValley ? 242 : 216;
@@ -319,9 +336,9 @@
       ctx.fill();
 
       const drift = this.reducedMotion ? 0 : worldTime * 5 + scroll * 0.025;
-      this.drawCloud(ctx, ((220 - drift * 0.6) % 1260 + 1260) % 1260 - 150, 108, 114, 18, 0.15);
-      this.drawCloud(ctx, ((560 - drift * 0.45) % 1260 + 1260) % 1260 - 150, 78, 148, 16, 0.14);
-      this.drawCloud(ctx, ((890 - drift * 0.8) % 1260 + 1260) % 1260 - 150, 152, 92, 13, 0.16);
+      this.drawCloud(ctx, ((220 - drift * 0.6) % 1680 + 1680) % 1680 - 200, 108, 114, 18, 0.15);
+      this.drawCloud(ctx, ((680 - drift * 0.45) % 1680 + 1680) % 1680 - 200, 78, 148, 16, 0.14);
+      this.drawCloud(ctx, ((1160 - drift * 0.8) % 1680 + 1680) % 1680 - 200, 152, 92, 13, 0.16);
     }
 
     drawCloud(ctx, x, y, w, h, alpha) {
@@ -337,7 +354,7 @@
       const span = 1280;
       const baseShift = -((offset % span) + span) % span;
       ctx.fillStyle = '#53202d';
-      for (let rep = 0; rep < 2; rep += 1) {
+      for (let rep = -1; rep < 3; rep += 1) {
         const ox = baseShift + rep * span;
         ctx.beginPath();
         ctx.moveTo(ox - 60, 440);
@@ -361,7 +378,7 @@
       const span = 1280;
       const baseShift = -((offset % span) + span) % span;
       const baseY = 412;
-      for (let rep = 0; rep < 2; rep += 1) {
+      for (let rep = -1; rep < 3; rep += 1) {
         const ox = baseShift + rep * span;
         this.drawPyramid(ctx, ox + 280, baseY, 310, 176, '#6f3235', '#d57b4a');
         this.drawPyramid(ctx, ox + 510, baseY, 240, 136, '#632c33', '#c86e44');
@@ -400,22 +417,22 @@
     drawDunes(ctx, offset, baseY, amp, color, rim, phase) {
       const step = 48;
       ctx.beginPath();
-      ctx.moveTo(-160, LOGICAL_H + 140);
-      for (let x = -160; x <= LOGICAL_W + 200; x += step) {
+      ctx.moveTo(-400, LOGICAL_H + 380);
+      for (let x = -400; x <= LOGICAL_W + 640; x += step) {
         const wx = x + offset;
         const h = Math.sin(wx * 0.0062 + phase) * amp + Math.sin(wx * 0.0135 - phase * 0.7) * (amp * 0.35);
         ctx.lineTo(x, baseY + h);
       }
-      ctx.lineTo(LOGICAL_W + 200, LOGICAL_H + 140);
+      ctx.lineTo(LOGICAL_W + 640, LOGICAL_H + 380);
       ctx.closePath();
       ctx.fillStyle = color;
       ctx.fill();
 
       ctx.beginPath();
-      for (let x = -160; x <= LOGICAL_W + 200; x += step) {
+      for (let x = -400; x <= LOGICAL_W + 640; x += step) {
         const wx = x + offset;
         const h = Math.sin(wx * 0.0062 + phase) * amp + Math.sin(wx * 0.0135 - phase * 0.7) * (amp * 0.35);
-        if (x === -160) ctx.moveTo(x, baseY + h);
+        if (x === -400) ctx.moveTo(x, baseY + h);
         else ctx.lineTo(x, baseY + h);
       }
       ctx.strokeStyle = rim;
@@ -436,7 +453,7 @@
       ];
       ctx.strokeStyle = '#6f2e2d';
       ctx.lineCap = 'round';
-      for (let rep = 0; rep < 2; rep += 1) {
+      for (let rep = -1; rep < 3; rep += 1) {
         const ox = baseShift + rep * span;
         for (let i = 0; i < spots.length; i += 1) {
           const p = spots[i];
@@ -473,27 +490,36 @@
 
       for (let i = 0; i < snap.platformCount; i += 1) {
         const p = snap.platforms[i];
-        if (p.x + p.w < cam - 160 || p.x > cam + LOGICAL_W + 160) continue;
+        if (p.x + p.w < cam - 520 || p.x > cam + LOGICAL_W + 560) continue;
 
         if (p.kind === 0) {
-          const g = ctx.createLinearGradient(0, p.y, 0, p.y + 160);
+          const isLeftEdge = p.x <= 1;
+          const isRightEdge = p.x + p.w >= 4200;
+          const drawX = isLeftEdge ? p.x - 360 : p.x;
+          const drawW = p.w + (isLeftEdge ? 360 : 0) + (isRightEdge ? 520 : 0);
+          const drawH = p.h + 260;
+
+          const g = ctx.createLinearGradient(0, p.y, 0, p.y + 320);
           g.addColorStop(0, topCol);
-          g.addColorStop(0.18, midCol);
-          g.addColorStop(1, botCol);
+          g.addColorStop(0.16, midCol);
+          g.addColorStop(0.55, botCol);
+          g.addColorStop(1, isValley ? '#3b1817' : '#4a2016');
           ctx.fillStyle = g;
-          ctx.fillRect(p.x, p.y, p.w, p.h + 40);
+          ctx.fillRect(drawX, p.y, drawW, drawH);
 
           ctx.fillStyle = rimCol;
-          ctx.fillRect(p.x, p.y, p.w, 4);
+          ctx.fillRect(drawX, p.y, drawW, 4);
 
           ctx.fillStyle = 'rgba(58, 22, 16, 0.36)';
-          ctx.fillRect(p.x, p.y + 4, 8, p.h);
-          ctx.fillRect(p.x + p.w - 8, p.y + 4, 8, p.h);
+          if (!isLeftEdge) ctx.fillRect(p.x, p.y + 4, 8, drawH);
+          if (!isRightEdge) ctx.fillRect(p.x + p.w - 8, p.y + 4, 8, drawH);
 
           ctx.fillStyle = 'rgba(118, 56, 30, 0.22)';
-          for (let sx = p.x + 28; sx < p.x + p.w - 30; sx += 96) {
+          for (let sx = drawX + 28; sx < drawX + drawW - 30; sx += 96) {
             ctx.fillRect(sx, p.y + 22, 42, 3);
             ctx.fillRect(sx + 26, p.y + 44, 28, 3);
+            ctx.fillRect(sx + 10, p.y + 78, 50, 3);
+            ctx.fillRect(sx + 34, p.y + 118, 36, 3);
           }
         } else {
           ctx.fillStyle = 'rgba(58, 24, 14, 0.28)';
@@ -527,7 +553,7 @@
     drawHazards(ctx, snap, cam) {
       for (let i = 0; i < snap.hazardCount; i += 1) {
         const h = snap.hazards[i];
-        if (h.active === 0 || h.x + h.w < cam - 100 || h.x > cam + LOGICAL_W + 100) continue;
+        if (h.active === 0 || h.x + h.w < cam - 320 || h.x > cam + LOGICAL_W + 560) continue;
         const count = Math.max(3, Math.floor(h.w / 16));
         const step = h.w / count;
         for (let k = 0; k < count; k += 1) {
@@ -554,7 +580,7 @@
     drawAltars(ctx, snap, cam) {
       for (let i = 0; i < snap.altarCount; i += 1) {
         const a = snap.altars[i];
-        if (a.active === 0 || a.x < cam - 140 || a.x > cam + LOGICAL_W + 140) continue;
+        if (a.active === 0 || a.x < cam - 320 || a.x > cam + LOGICAL_W + 560) continue;
         const x = a.x;
         const y = a.y;
 
@@ -612,7 +638,7 @@
     drawWaters(ctx, snap, cam) {
       for (let i = 0; i < snap.waterCount; i += 1) {
         const w = snap.waters[i];
-        if (w.active === 0 || w.x < cam - 80 || w.x > cam + LOGICAL_W + 80) continue;
+        if (w.active === 0 || w.x < cam - 320 || w.x > cam + LOGICAL_W + 560) continue;
         const bob = this.reducedMotion ? 0 : Math.sin(snap.worldTime * 3.4 + w.bobPhase) * 4;
         const x = w.x;
         const y = w.y + bob;
@@ -790,7 +816,7 @@
     drawEnemies(ctx, snap, cam) {
       for (let i = 0; i < snap.enemyCount; i += 1) {
         const e = snap.enemies[i];
-        if (e.active === 0 || e.x < cam - 140 || e.x > cam + LOGICAL_W + 140) continue;
+        if (e.active === 0 || e.x < cam - 320 || e.x > cam + LOGICAL_W + 560) continue;
 
         if (e.kind === ENEMY_GOLIATH) {
           this.drawGoliath(ctx, e, snap.worldTime);

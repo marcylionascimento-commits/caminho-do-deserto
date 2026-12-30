@@ -424,7 +424,7 @@ body {
   padding:
     0
     max(1.5rem, calc(env(safe-area-inset-right) + 0.9rem))
-    max(1.15rem, calc(env(safe-area-inset-bottom) + 0.75rem))
+    max(0.8rem, calc(env(safe-area-inset-bottom) + 0.45rem))
     max(1.5rem, calc(env(safe-area-inset-left) + 0.9rem));
   justify-content: space-between;
   align-items: flex-end;
@@ -507,7 +507,7 @@ body {
   grid-row: 2;
   width: 76px;
   height: 76px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 /* Overlays */
