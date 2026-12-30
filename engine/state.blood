@@ -171,7 +171,7 @@ pub struct Shockwave {
 }
 
 // 120 bytes (30 x 4B)
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Player {
     pub x: f32
     pub y: f32

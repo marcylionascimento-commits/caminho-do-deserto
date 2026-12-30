@@ -1,0 +1,300 @@
+namespace deserto
+
+// Modular weapon descriptor: lets future ranged sling (WEAPON_SLING) plug in
+// without refactoring player physics, attack timing, or projectile dispatch.
+@derive(Copy)
+pub struct WeaponSpec {
+    pub kind: u32
+    pub is_ranged: u32
+    pub quick_damage: i32
+    pub special_damage: i32
+    pub special_stamina_cost: f32
+    pub charge_time: f32
+    pub swing_duration: f32
+    pub reach: f32
+    pub proj_kind: u32
+    pub proj_speed: f32
+}
+
+pub fn weapon_spec(kind: u32) -> WeaponSpec {
+    if kind == WEAPON_SLING {
+        WeaponSpec {
+            kind: WEAPON_SLING
+            is_ranged: 1
+            quick_damage: 16
+            special_damage: 34
+            special_stamina_cost: 24.0
+            charge_time: 0.34
+            swing_duration: 0.18
+            reach: 320.0
+            proj_kind: PROJ_SLING_STONE
+            proj_speed: 640.0
+        }
+    } else {
+        WeaponSpec {
+            kind: WEAPON_SWORD
+            is_ranged: 0
+            quick_damage: SWORD_QUICK_DAMAGE
+            special_damage: SPECIAL_DAMAGE
+            special_stamina_cost: SPECIAL_STAMINA_COST
+            charge_time: SPECIAL_CHARGE_TIME
+            swing_duration: 0.19
+            reach: 68.0
+            proj_kind: PROJ_ANOINTING_WAVE
+            proj_speed: 520.0
+        }
+    }
+}
+
+pub const MOVE_SPEED: f32 = 258.0
+pub const GROUND_ACCEL: f32 = 1950.0
+pub const AIR_ACCEL: f32 = 1350.0
+pub const GROUND_FRICTION: f32 = 1800.0
+pub const GRAVITY: f32 = 1680.0
+pub const JUMP_VY: f32 = -610.0
+pub const SHORT_HOP_MULT: f32 = 2.15
+pub const COYOTE_TIME: f32 = 0.09
+pub const JUMP_BUFFER: f32 = 0.10
+pub const STEP_INTERVAL: f32 = 0.25
+
+priv fn approach(current: f32, target: f32, max_delta: f32) -> f32 {
+    if current < target {
+        std.f32.min(target, current + max_delta)
+    } else {
+        std.f32.max(target, current - max_delta)
+    }
+}
+
+priv fn relax_player_squash(mut s: GameState, dt: f32) {
+    let a = std.f32.min(1.0, 12.0 * dt)
+    s.player.squash_x = s.player.squash_x + (1.0 - s.player.squash_x) * a
+    s.player.squash_y = s.player.squash_y + (1.0 - s.player.squash_y) * a
+}
+
+priv fn start_quick_attack(mut s: GameState, spec: WeaponSpec) -> u32 {
+    if spec.is_ranged == 1 {
+        // Pre-wired hook for the future sling weapon
+        let dir = s.player.facing.to_f32()
+        let _ = spawn_projectile(
+            mut s,
+            spec.proj_kind,
+            s.player.x + dir * 20.0,
+            s.player.y - 34.0,
+            dir * spec.proj_speed,
+            10.0,
+            spec.quick_damage,
+            0.9
+        )
+    }
+    s.player.attack_state = ATK_SLASH
+    s.player.attack_timer = spec.swing_duration
+    s.player.charge_time = 0.0
+    s.player.charge_notified = 0
+    s.player.swing_hit_mask = 0
+    s.player.squash_x = 1.12
+    s.player.squash_y = 0.90
+    EVENT_SLASH
+}
+
+priv fn update_attack(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
+    let events: u32 = 0
+    let spec = weapon_spec(s.player.weapon_kind)
+    let atk_pressed = (input_flags & INPUT_ATTACK_PRESSED) != 0
+    let atk_held = (input_flags & INPUT_ATTACK_HELD) != 0
+    let atk_released = (input_flags & INPUT_ATTACK_RELEASED) != 0
+
+    if s.player.attack_state == ATK_SLASH || s.player.attack_state == ATK_SPECIAL_RELEASE {
+        s.player.attack_timer = s.player.attack_timer - dt
+        if s.player.attack_timer <= 0.0 {
+            s.player.attack_state = ATK_NONE
+            s.player.attack_timer = 0.0
+        }
+        return events
+    }
+
+    if s.player.attack_state == ATK_CHARGE {
+        if atk_held && !atk_released {
+            s.player.charge_time = s.player.charge_time + dt
+            if s.player.charge_time >= spec.charge_time && s.player.charge_notified == 0 && s.player.stamina >= spec.special_stamina_cost {
+                s.player.charge_notified = 1
+                events = events | EVENT_CHARGE_READY
+            }
+            return events
+        }
+        // Released: unleash Corte da Uncao if charged & enough Stamina, else quick slash
+        if s.player.charge_time >= spec.charge_time && s.player.stamina >= spec.special_stamina_cost {
+            return events | cast_anointing_wave(mut s)
+        }
+        return events | start_quick_attack(mut s, spec)
+    }
+
+    // Idle attack state: pressing attack starts charging (short tap releases immediately next frame as quick slash)
+    if atk_pressed {
+        s.player.attack_state = ATK_CHARGE
+        s.player.charge_time = 0.0
+        s.player.charge_notified = 0
+    }
+    events
+}
+
+priv fn move_and_collide_x(mut s: GameState, dt: f32) {
+    let next_x = s.player.x + s.player.vx * dt
+    let p_top = s.player.y - PLAYER_H + 4.0
+    let p_bottom = s.player.y - 4.0
+
+    for i in 0..s.platform_count.to_u64() {
+        let p = s.platforms[i]
+        // Only solid ground chunks (kind = 0) block horizontally; elevated ledges are jump-through friendly
+        if p.kind == 0 {
+            let overlap_y = p_bottom > p.y && p_top < p.y + p.h
+            if overlap_y {
+                if s.player.vx > 0.0 && next_x + PLAYER_HALF_W > p.x && s.player.x + PLAYER_HALF_W <= p.x + 6.0 {
+                    next_x = p.x - PLAYER_HALF_W
+                    s.player.vx = 0.0
+                } else if s.player.vx < 0.0 && next_x - PLAYER_HALF_W < p.x + p.w && s.player.x - PLAYER_HALF_W >= p.x + p.w - 6.0 {
+                    next_x = p.x + p.w + PLAYER_HALF_W
+                    s.player.vx = 0.0
+                }
+            }
+        }
+    }
+
+    s.player.x = std.f32.clamp(next_x, PLAYER_HALF_W + 4.0, LEVEL_WIDTH - PLAYER_HALF_W - 4.0)
+}
+
+priv fn move_and_collide_y(mut s: GameState, dt: f32) -> u32 {
+    let events: u32 = 0
+    let prev_y = s.player.y
+    let next_y = prev_y + s.player.vy * dt
+    let was_grounded = s.player.on_ground == 1
+    let landed = false
+
+    let p_left = s.player.x - PLAYER_HALF_W + 3.0
+    let p_right = s.player.x + PLAYER_HALF_W - 3.0
+
+    if s.player.vy >= 0.0 {
+        for i in 0..s.platform_count.to_u64() {
+            let p = s.platforms[i]
+            let overlap_x = p_right > p.x && p_left < p.x + p.w
+            if overlap_x && prev_y <= p.y + 8.0 && next_y >= p.y {
+                next_y = p.y
+                s.player.vy = 0.0
+                landed = true
+            }
+        }
+    }
+
+    s.player.y = next_y
+    if landed {
+        s.player.on_ground = 1
+        s.player.coyote_timer = COYOTE_TIME
+        if !was_grounded {
+            s.player.squash_x = 1.18
+            s.player.squash_y = 0.84
+            events = events | EVENT_LAND
+        }
+    } else {
+        s.player.on_ground = 0
+    }
+
+    events
+}
+
+pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
+    let events: u32 = 0
+
+    if s.player.invuln_timer > 0.0 {
+        s.player.invuln_timer = std.f32.max(0.0, s.player.invuln_timer - dt)
+    }
+    if s.player.hit_flash > 0.0 {
+        s.player.hit_flash = std.f32.max(0.0, s.player.hit_flash - dt)
+    }
+    if s.player.knockback_timer > 0.0 {
+        s.player.knockback_timer = std.f32.max(0.0, s.player.knockback_timer - dt)
+    }
+
+    let move_left = (input_flags & INPUT_LEFT) != 0
+    let move_right = (input_flags & INPUT_RIGHT) != 0
+    let jump_held = (input_flags & INPUT_JUMP_HELD) != 0
+    let jump_pressed = (input_flags & INPUT_JUMP_PRESSED) != 0
+
+    // Horizontal movement (paused briefly during knockback)
+    if s.player.knockback_timer <= 0.0 {
+        let dir: f32 = if move_left && !move_right {
+            -1.0
+        } else if move_right && !move_left {
+            1.0
+        } else {
+            0.0
+        }
+
+        if dir != 0.0 {
+            if s.player.attack_state != ATK_SLASH {
+                s.player.facing = if dir > 0.0 { 1 } else { -1 }
+            }
+            let speed_scale: f32 = if s.player.attack_state == ATK_CHARGE { 0.58 } else { 1.0 }
+            let accel = if s.player.on_ground == 1 { GROUND_ACCEL } else { AIR_ACCEL }
+            s.player.vx = approach(s.player.vx, dir * MOVE_SPEED * speed_scale, accel * dt)
+        } else {
+            let decel = if s.player.on_ground == 1 { GROUND_FRICTION } else { 420.0 }
+            s.player.vx = approach(s.player.vx, 0.0, decel * dt)
+        }
+    }
+
+    // Coyote time & jump buffering
+    if s.player.on_ground == 1 {
+        s.player.coyote_timer = COYOTE_TIME
+    } else if s.player.coyote_timer > 0.0 {
+        s.player.coyote_timer = std.f32.max(0.0, s.player.coyote_timer - dt)
+    }
+
+    if jump_pressed {
+        s.player.jump_buffer = JUMP_BUFFER
+    } else if s.player.jump_buffer > 0.0 {
+        s.player.jump_buffer = std.f32.max(0.0, s.player.jump_buffer - dt)
+    }
+
+    if s.player.jump_buffer > 0.0 && s.player.coyote_timer > 0.0 {
+        s.player.vy = JUMP_VY
+        s.player.on_ground = 0
+        s.player.coyote_timer = 0.0
+        s.player.jump_buffer = 0.0
+        s.player.squash_x = 0.85
+        s.player.squash_y = 1.18
+        events = events | EVENT_JUMP
+    }
+
+    // Variable jump height gravity
+    let grav_mult: f32 = if !jump_held && s.player.vy < -180.0 {
+        SHORT_HOP_MULT
+    } else {
+        1.0
+    }
+    s.player.vy = std.f32.min(820.0, s.player.vy + GRAVITY * grav_mult * dt)
+
+    move_and_collide_x(mut s, dt)
+    events = events | move_and_collide_y(mut s, dt)
+
+    // Footstep dust/sound rhythm when running on ground
+    let abs_vx = if s.player.vx < 0.0 { -s.player.vx } else { s.player.vx }
+    if s.player.on_ground == 1 && abs_vx > 45.0 {
+        s.player.run_cycle = s.player.run_cycle + dt * 11.5 * (abs_vx / MOVE_SPEED)
+        s.player.step_accum = s.player.step_accum + dt
+        if s.player.step_accum >= STEP_INTERVAL {
+            s.player.step_accum = s.player.step_accum - STEP_INTERVAL
+            events = events | EVENT_STEP
+        }
+    } else if s.player.on_ground == 1 {
+        s.player.run_cycle = s.player.run_cycle + dt * 2.2
+    }
+
+    events = events | update_attack(mut s, dt, input_flags)
+    regen_stamina(mut s, dt)
+    relax_player_squash(mut s, dt)
+
+    if s.player.y > PIT_Y {
+        events = events | respawn_at_checkpoint(mut s)
+    }
+
+    events
+}
