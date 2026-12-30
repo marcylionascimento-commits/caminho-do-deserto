@@ -35,7 +35,6 @@ pub fn apply_player_damage(mut s: GameState, raw_damage: i32, source_x: f32) -> 
         s.player.hp = clamp_hp(s.player.hp - remaining, s.player.max_hp)
     }
 
-    // Knockback away from hit source
     let push_dir: f32 = if s.player.x < source_x { -1.0 } else { 1.0 }
     s.player.vx = push_dir * 230.0
     s.player.vy = -250.0
@@ -64,7 +63,17 @@ pub fn regen_stamina(mut s: GameState, dt: f32) {
     }
 }
 
-pub fn spawn_projectile(mut s: GameState, kind: u32, x: f32, y: f32, vx: f32, radius: f32, damage: i32, life: f32) -> bool {
+pub fn spawn_projectile(
+    mut s: GameState,
+    kind: u32,
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    radius: f32,
+    damage: i32,
+    life: f32
+) -> bool {
     for i in 0..MAX_WAVES {
         if s.waves[i].active == 0 {
             s.waves[i] = Shockwave {
@@ -73,6 +82,7 @@ pub fn spawn_projectile(mut s: GameState, kind: u32, x: f32, y: f32, vx: f32, ra
                 x
                 y
                 vx
+                vy
                 radius
                 damage
                 life
@@ -95,6 +105,7 @@ pub fn cast_anointing_wave(mut s: GameState) -> u32 {
         s.player.x + dir * 28.0,
         s.player.y - 28.0,
         dir * 520.0,
+        0.0,
         30.0,
         SPECIAL_DAMAGE,
         0.92
@@ -113,47 +124,109 @@ pub fn cast_anointing_wave(mut s: GameState) -> u32 {
     EVENT_SPECIAL
 }
 
-// Applies damage to an enemy slot. Shield Philistines block frontal non-special hits.
-pub fn damage_enemy(mut s: GameState, idx: u64, dmg: i32, hit_dir: i32, is_special: u32) -> u32 {
+pub fn cast_anointed_stone(mut s: GameState) -> u32 {
+    if s.player.stamina < SLING_STAMINA_COST {
+        return 0
+    }
+    let dir = s.player.facing.to_f32()
+    let spawned = spawn_projectile(
+        mut s,
+        PROJ_ANOINTED_STONE,
+        s.player.x + dir * 24.0,
+        s.player.y - 34.0,
+        dir * 780.0,
+        0.0,
+        14.0,
+        SLING_SPECIAL_DAMAGE,
+        1.05
+    )
+    if !spawned {
+        return 0
+    }
+    s.player.stamina = clamp_stamina(s.player.stamina - SLING_STAMINA_COST, s.player.max_stamina)
+    s.player.attack_state = ATK_SPECIAL_RELEASE
+    s.player.attack_timer = 0.20
+    s.player.charge_time = 0.0
+    s.player.charge_notified = 0
+    s.player.squash_x = 1.16
+    s.player.squash_y = 0.88
+    s.hitstop_timer = 0.028
+    EVENT_ANOINTED_STONE
+}
+
+// Applies damage to an enemy slot.
+// hit_flags: 0 = quick slash / quick stone, 1 = Corte da Uncao wave, 2 = Pedra Ungida.
+pub fn damage_enemy(mut s: GameState, idx: u64, dmg: i32, hit_dir: i32, hit_flags: u32) -> u32 {
     if idx >= MAX_ENEMIES || s.enemies[idx].active == 0 || s.enemies[idx].hp <= 0 {
         return 0
     }
 
-    // Frontal block check: hit moving opposite to enemy facing direction
+    let kind = s.enemies[idx].kind
     let is_frontal = (hit_dir > 0 && s.enemies[idx].facing < 0) || (hit_dir < 0 && s.enemies[idx].facing > 0)
-    if s.enemies[idx].kind == ENEMY_SHIELD && is_frontal && is_special == 0 {
+
+    // Shield Philistine blocks frontal non-special hits
+    if kind == ENEMY_SHIELD && is_frontal && hit_flags == 0 {
         s.enemies[idx].vx = hit_dir.to_f32() * 90.0
         s.enemies[idx].hit_flash = 0.14
         s.hitstop_timer = HITSTOP_LIGHT
         return EVENT_BLOCKED
     }
 
-    s.enemies[idx].hp = clamp_hp(s.enemies[idx].hp - dmg, s.enemies[idx].max_hp)
-    s.enemies[idx].hit_flash = 0.2
-    let push: f32 = if is_special == 1 { 260.0 } else { 150.0 }
-    s.enemies[idx].vx = hit_dir.to_f32() * push
-
-    if is_special == 1 {
-        s.enemies[idx].ai_state = AI_STAGGER
-        s.enemies[idx].state_timer = 0.52
-        s.hitstop_timer = HITSTOP_HEAVY
+    // Goliath boss mechanics
+    let actual_dmg = dmg
+    let events: u32 = EVENT_HIT_ENEMY
+    if kind == ENEMY_GOLIATH {
+        if hit_flags == 2 {
+            // Pedra Ungida always breaks through and stuns Goliath!
+            s.enemies[idx].ai_state = AI_STAGGER
+            s.enemies[idx].state_timer = GOLIATH_STUN_SECONDS
+            s.enemies[idx].vx = hit_dir.to_f32() * 140.0
+            s.hitstop_timer = HITSTOP_BOSS
+            events = events | EVENT_BOSS_STUN
+        } else if s.enemies[idx].ai_state == AI_STAGGER {
+            // Punish window: 1.5x critical damage while Goliath is stunned
+            actual_dmg = dmg + (dmg / 2)
+            s.hitstop_timer = HITSTOP_HEAVY
+        } else if is_frontal && hit_flags == 0 {
+            // Frontal quick hits glance off Goliath's heavy bronze armor/shield
+            s.enemies[idx].hit_flash = 0.12
+            s.hitstop_timer = HITSTOP_LIGHT
+            return EVENT_BLOCKED
+        } else {
+            s.hitstop_timer = HITSTOP_LIGHT
+        }
     } else {
-        s.enemies[idx].ai_state = AI_STAGGER
-        s.enemies[idx].state_timer = 0.22
-        s.hitstop_timer = HITSTOP_LIGHT
+        let push: f32 = if hit_flags >= 1 { 260.0 } else { 150.0 }
+        s.enemies[idx].vx = hit_dir.to_f32() * push
+        if hit_flags >= 1 {
+            s.enemies[idx].ai_state = AI_STAGGER
+            s.enemies[idx].state_timer = 0.52
+            s.hitstop_timer = HITSTOP_HEAVY
+        } else {
+            s.enemies[idx].ai_state = AI_STAGGER
+            s.enemies[idx].state_timer = 0.22
+            s.hitstop_timer = HITSTOP_LIGHT
+        }
     }
+
+    s.enemies[idx].hp = clamp_hp(s.enemies[idx].hp - actual_dmg, s.enemies[idx].max_hp)
+    s.enemies[idx].hit_flash = 0.2
 
     if s.enemies[idx].hp <= 0 {
         s.enemies[idx].active = 0
         s.defeated_count = s.defeated_count + 1
-        return EVENT_HIT_ENEMY | EVENT_ENEMY_KO
+        if kind == ENEMY_GOLIATH {
+            s.boss_active = 2
+            s.arena_lock_x = 0.0
+        }
+        return events | EVENT_ENEMY_KO
     }
 
-    EVENT_HIT_ENEMY
+    events
 }
 
 pub fn check_sword_hits(mut s: GameState) -> u32 {
-    if s.player.attack_state != ATK_SLASH {
+    if s.player.attack_state != ATK_SLASH || s.player.weapon_kind != WEAPON_SWORD {
         return 0
     }
     let dir = s.player.facing
@@ -167,10 +240,13 @@ pub fn check_sword_hits(mut s: GameState) -> u32 {
         if s.enemies[i].active == 1 {
             let bit: u32 = 1 << i.to_u32()
             if (s.player.swing_hit_mask & bit) == 0 {
+                let is_boss = s.enemies[i].kind == ENEMY_GOLIATH
+                let hw = if is_boss { GOLIATH_HALF_W } else { ENEMY_HALF_W }
+                let eh = if is_boss { GOLIATH_H } else { ENEMY_H }
                 let ex = s.enemies[i].x
                 let ey = s.enemies[i].y
-                let ox = ex + ENEMY_HALF_W > reach_min && ex - ENEMY_HALF_W < reach_max
-                let oy = ey > swing_top && ey - ENEMY_H < swing_bottom
+                let ox = ex + hw > reach_min && ex - hw < reach_max
+                let oy = ey > swing_top && ey - eh < swing_bottom
                 if ox && oy {
                     s.player.swing_hit_mask = s.player.swing_hit_mask | bit
                     events = events | damage_enemy(mut s, i, SWORD_QUICK_DAMAGE, dir, 0)
@@ -183,43 +259,84 @@ pub fn check_sword_hits(mut s: GameState) -> u32 {
 
 pub fn update_waves(mut s: GameState, dt: f32) -> u32 {
     let events: u32 = 0
+    let max_x = active_level_width(s) + 80.0
+
     for w in 0..MAX_WAVES {
         if s.waves[w].active == 1 {
-            s.waves[w].x = s.waves[w].x + s.waves[w].vx * dt
-            s.waves[w].life = s.waves[w].life - dt
-            if s.waves[w].kind == PROJ_ANOINTING_WAVE {
+            let kind = s.waves[w].kind
+
+            // Only quick sling stone arcs under gravity
+            if kind == PROJ_SLING_STONE {
+                s.waves[w].vy = s.waves[w].vy + 420.0 * dt
+            } else if kind == PROJ_ANOINTING_WAVE {
                 s.waves[w].radius = std.f32.min(48.0, s.waves[w].radius + 26.0 * dt)
             }
+
+            s.waves[w].x = s.waves[w].x + s.waves[w].vx * dt
+            s.waves[w].y = s.waves[w].y + s.waves[w].vy * dt
+            s.waves[w].life = s.waves[w].life - dt
 
             let wx = s.waves[w].x
             let wy = s.waves[w].y
             let r = s.waves[w].radius
-            let hit_dir: i32 = if s.waves[w].vx >= 0.0 { 1 } else { -1 }
-            let is_special: u32 = if s.waves[w].kind == PROJ_ANOINTING_WAVE { 1 } else { 0 }
 
-            for i in 0..MAX_ENEMIES {
-                if s.enemies[i].active == 1 {
-                    let bit: u32 = 1 << i.to_u32()
-                    if (s.waves[w].hit_mask & bit) == 0 {
-                        let ex = s.enemies[i].x
-                        let ey = s.enemies[i].y - ENEMY_H * 0.5
-                        let dx = ex - wx
-                        let dy = ey - wy
-                        let adx = if dx < 0.0 { -dx } else { dx }
-                        let ady = if dy < 0.0 { -dy } else { dy }
-                        if adx < r + ENEMY_HALF_W && ady < r + ENEMY_H * 0.5 {
-                            s.waves[w].hit_mask = s.waves[w].hit_mask | bit
-                            events = events | damage_enemy(mut s, i, s.waves[w].damage, hit_dir, is_special)
-                            // Single-target projectile (future sling stone) ends on first hit
-                            if s.waves[w].kind == PROJ_SLING_STONE {
-                                s.waves[w].life = 0.0
+            if kind == PROJ_ENEMY_JAVELIN || kind == PROJ_BOSS_WAVE {
+                // Enemy projectiles damage David (Armor -> Health)
+                let px = s.player.x
+                let py = s.player.y - PLAYER_H * 0.5
+                let dx = px - wx
+                let dy = py - wy
+                let adx = if dx < 0.0 { -dx } else { dx }
+                let ady = if dy < 0.0 { -dy } else { dy }
+                if adx < r + PLAYER_HALF_W - 2.0 && ady < r + PLAYER_H * 0.5 - 4.0 {
+                    events = events | apply_player_damage(mut s, s.waves[w].damage, wx)
+                    if kind == PROJ_ENEMY_JAVELIN {
+                        s.waves[w].life = 0.0
+                    }
+                }
+            } else {
+                // Player projectiles hit enemies
+                let hit_dir: i32 = if s.waves[w].vx >= 0.0 { 1 } else { -1 }
+                let hit_flags: u32 = if kind == PROJ_ANOINTED_STONE {
+                    2
+                } else if kind == PROJ_ANOINTING_WAVE {
+                    1
+                } else {
+                    0
+                }
+
+                for i in 0..MAX_ENEMIES {
+                    if s.enemies[i].active == 1 {
+                        let bit: u32 = 1 << i.to_u32()
+                        if (s.waves[w].hit_mask & bit) == 0 {
+                            let is_boss = s.enemies[i].kind == ENEMY_GOLIATH
+                            let hw = if is_boss { GOLIATH_HALF_W } else { ENEMY_HALF_W }
+                            let eh = if is_boss { GOLIATH_H } else { ENEMY_H }
+                            let ex = s.enemies[i].x
+                            let ey = s.enemies[i].y - eh * 0.5
+                            let dx = ex - wx
+                            let dy = ey - wy
+                            let adx = if dx < 0.0 { -dx } else { dx }
+                            let ady = if dy < 0.0 { -dy } else { dy }
+                            if adx < r + hw && ady < r + eh * 0.5 {
+                                s.waves[w].hit_mask = s.waves[w].hit_mask | bit
+                                let dmg = if kind == PROJ_SLING_STONE && is_boss {
+                                    10
+                                } else {
+                                    s.waves[w].damage
+                                }
+                                let eff_flags = if kind == PROJ_SLING_STONE && is_boss { 1 } else { hit_flags }
+                                events = events | damage_enemy(mut s, i, dmg, hit_dir, eff_flags)
+                                if kind == PROJ_SLING_STONE || kind == PROJ_ANOINTED_STONE {
+                                    s.waves[w].life = 0.0
+                                }
                             }
                         }
                     }
                 }
             }
 
-            if s.waves[w].life <= 0.0 || s.waves[w].x < -60.0 || s.waves[w].x > LEVEL_WIDTH + 60.0 {
+            if s.waves[w].life <= 0.0 || s.waves[w].x < -60.0 || s.waves[w].x > max_x || s.waves[w].y > PIT_Y {
                 s.waves[w] = empty_wave()
             }
         }

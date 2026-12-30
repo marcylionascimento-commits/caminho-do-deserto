@@ -1,5 +1,4 @@
-// Zero-dependency procedural Web Audio synthesizer for Caminho do Deserto.
-// Guarded with try/catch so restricted iframe/autoplay contexts never block gameplay.
+// Zero-dependency procedural Web Audio synthesizer for Caminho do Deserto & Vale de Elá.
 
 (() => {
   const MUTE_KEY = 'caminho_deserto_muted_v1';
@@ -98,12 +97,10 @@
 
       const gain = this.ctx.createGain();
       gain.gain.value = 0;
-
       src.connect(filter);
       filter.connect(gain);
       gain.connect(this.ctx.destination);
       src.start();
-
       this.windGain = gain;
     }
 
@@ -132,7 +129,7 @@
         osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t + duration);
       }
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(peak, t + 0.015);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.014);
       gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
@@ -162,6 +159,13 @@
     playStep() { this.brush(0.025, 700 + Math.random() * 160, 0.06); }
     playLand() { this.brush(0.07, 480, 0.11); }
     playSlash() { this.brush(0.11, 1650, 0.11); this.tone('triangle', 520, 220, 0.09, 0.05); }
+    playSling() { this.brush(0.1, 2100, 0.08); this.tone('sine', 780, 320, 0.09, 0.05); }
+    playAnointedStone() {
+      this.brush(0.14, 2400, 0.18);
+      this.tone('triangle', 660, 1240, 0.2, 0.07);
+      this.tone('sine', 990, 1480, 0.26, 0.05, 0.03);
+    }
+    playWeaponSwitch() { this.tone('triangle', 380, 560, 0.07, 0.045); }
     playChargeReady() { this.tone('sine', 587.33, 880.0, 0.22, 0.065); }
     playSpecial() {
       this.brush(0.15, 1900, 0.28);
@@ -170,6 +174,15 @@
     }
     playHitEnemy() { this.brush(0.12, 620, 0.09); this.tone('square', 170, 88, 0.09, 0.05); }
     playEnemyKo() { this.tone('triangle', 330, 140, 0.24, 0.07); }
+    playBossStun() {
+      this.tone('sine', 440, 220, 0.48, 0.085);
+      this.tone('triangle', 880, 660, 0.42, 0.06, 0.03);
+      this.brush(0.14, 520, 0.22);
+    }
+    playBossSlam() {
+      this.brush(0.18, 280, 0.32);
+      this.tone('sawtooth', 96, 48, 0.34, 0.085);
+    }
     playBlocked() { this.tone('square', 820, 680, 0.09, 0.045); this.tone('triangle', 1240, 960, 0.14, 0.04); }
     playPlayerHit() { this.brush(0.14, 340, 0.18); this.tone('sawtooth', 140, 68, 0.2, 0.075); }
     playArmorBreak() { this.tone('square', 520, 140, 0.28, 0.075); this.brush(0.16, 1400, 0.26); }

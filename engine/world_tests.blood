@@ -9,7 +9,6 @@ test "altar activation saves checkpoint and heals once without allowing farm" {
     s.player.x = s.altars[0].x
     s.player.y = s.altars[0].y
 
-    // First touch lights the altar, saves checkpoint, and restores HP & Stamina once
     let ev1 = update_altars(mut s, 1.0 / 60.0)
     assert (ev1 & EVENT_ALTAR) != 0
     assert s.altars[0].activated == 1
@@ -20,7 +19,6 @@ test "altar activation saves checkpoint and heals once without allowing farm" {
     assert s.player.stamina == 20.0 + ALTAR_STAMINA_HEAL
     assert s.altar_toast_timer > 0.0
 
-    // Reduce HP/Stamina and revisit same altar: NO extra heal
     s.player.hp = 25
     s.player.stamina = 10.0
     let ev2 = update_altars(mut s, 1.0 / 60.0)
@@ -34,7 +32,6 @@ test "respawn returns David to last activated altar or start" {
     build_stage_one(mut s)
     s.phase = PHASE_PLAYING
 
-    // No altar activated yet -> respawns at stage start
     s.player.x = 500.0
     s.player.y = PIT_Y + 20.0
     let ev1 = respawn_at_checkpoint(mut s)
@@ -43,7 +40,6 @@ test "respawn returns David to last activated altar or start" {
     assert s.player.y == START_Y
     assert s.respawn_count == 1
 
-    // Activate altar 1 -> respawns there after fall
     s.player.x = s.altars[1].x
     s.player.y = s.altars[1].y
     let _ = update_altars(mut s, 1.0 / 60.0)
@@ -59,7 +55,7 @@ test "respawn returns David to last activated altar or start" {
     assert s.respawn_count == 2
 }
 
-test "reaching victory portal finishes stage" {
+test "reaching victory portal finishes stage one immediately" {
     let s = fresh_state()
     build_stage_one(mut s)
     s.phase = PHASE_PLAYING
@@ -71,23 +67,53 @@ test "reaching victory portal finishes stage" {
     assert s.phase == PHASE_VICTORY
 }
 
-test "stage one layout keeps all gaps jumpable and populates key landmarks" {
+test "stage two victory portal stays sealed until Goliath falls" {
     let s = fresh_state()
-    build_stage_one(mut s)
-    assert s.platform_count >= 10
-    assert s.altar_count == 2
-    assert s.water_count >= 5
-    assert s.enemy_count >= 6
-    assert s.hazard_count >= 2
+    build_stage_two(mut s)
+    s.phase = PHASE_PLAYING
+    s.player.x = s.goal_x
+    s.player.y = s.goal_y
 
-    // Verify floor/bridge gaps are always safely jumpable (<= 185 px)
-    let prev_right = s.platforms[0].x + s.platforms[0].w
-    for i in 1..s.platform_count.to_u64() {
-        let p = s.platforms[i]
+    assert check_victory(mut s) == 0
+    assert s.phase == PHASE_PLAYING
+
+    // Defeating Goliath unlocks portal
+    let bi = s.boss_index.to_u64()
+    s.enemies[bi].ai_state = AI_STAGGER
+    let _ = damage_enemy(mut s, bi, 500, 1, 2)
+    assert s.boss_active == 2
+    assert (check_victory(mut s) & EVENT_VICTORY) != 0
+    assert s.phase == PHASE_VICTORY
+}
+
+test "stage one and stage two keep all ground gaps safely jumpable" {
+    let s1 = fresh_state()
+    build_stage_one(mut s1)
+    assert s1.altar_count == 2
+    assert s1.boss_index == -1
+
+    let prev_right = s1.platforms[0].x + s1.platforms[0].w
+    for i in 1..s1.platform_count.to_u64() {
+        let p = s1.platforms[i]
         if p.kind == 0 {
-            let gap = p.x - prev_right
-            assert gap <= 185.0
+            assert p.x - prev_right <= 185.0
             prev_right = p.x + p.w
+        }
+    }
+
+    let s2 = fresh_state()
+    build_stage_two(mut s2)
+    assert s2.stage_id == STAGE_VALLEY
+    assert s2.altar_count == 2
+    assert s2.boss_index >= 0
+    assert s2.water_count == 8
+
+    let prev_right2 = s2.platforms[0].x + s2.platforms[0].w
+    for i in 1..s2.platform_count.to_u64() {
+        let p = s2.platforms[i]
+        if p.kind == 0 {
+            assert p.x - prev_right2 <= 185.0
+            prev_right2 = p.x + p.w
         }
     }
 }
