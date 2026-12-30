@@ -694,6 +694,7 @@ body {
 @media (hover: hover) {
   .icon-btn:hover,
   .weapon-pill:hover,
+  .rotate-pill:hover,
   .stage-btn:not(.is-selected):hover {
     background-color: var(--color-surface-glass-strong);
     border-color: var(--color-border-hover);
@@ -719,9 +720,11 @@ body {
   }
 }
 
-@media (pointer: coarse) and (orientation: portrait) {
+@media (pointer: coarse) and (orientation: portrait), (max-width: 680px) and (orientation: portrait) {
   .rotate-pill {
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 }
 
