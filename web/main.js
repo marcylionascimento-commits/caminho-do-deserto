@@ -72,6 +72,7 @@
     btnStage2: document.getElementById('btn-stage-2'),
     btnRotateFs: document.getElementById('btn-rotate-fs'),
     touchControls: document.getElementById('touch-controls'),
+    touchDpad: document.getElementById('touch-dpad'),
     touchLeft: document.getElementById('touch-left'),
     touchRight: document.getElementById('touch-right'),
     touchWeapon: document.getElementById('touch-weapon'),
@@ -599,6 +600,54 @@
     btn.addEventListener('lostpointercapture', end);
   }
 
+  function bindTouchDpad(dpadEl, leftBtn, rightBtn) {
+    if (!dpadEl || !leftBtn || !rightBtn) return;
+    let activeId = null;
+
+    const applyDir = (dir) => {
+      held.left = dir === 'left';
+      held.right = dir === 'right';
+      leftBtn.classList.toggle('is-pressed', held.left);
+      rightBtn.classList.toggle('is-pressed', held.right);
+    };
+
+    const resolveDir = (ev) => {
+      const leftRect = leftBtn.getBoundingClientRect();
+      const rightRect = rightBtn.getBoundingClientRect();
+      const midX = (leftRect.right + rightRect.left) / 2;
+      return ev.clientX < midX ? 'left' : 'right';
+    };
+
+    dpadEl.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      audio.unlock();
+      if (activeId !== null) return;
+      activeId = ev.pointerId;
+      try {
+        dpadEl.setPointerCapture(ev.pointerId);
+      } catch {
+        // Ignore if unsupported
+      }
+      if (ev.target.closest('#touch-left')) applyDir('left');
+      else if (ev.target.closest('#touch-right')) applyDir('right');
+      else applyDir(resolveDir(ev));
+    });
+
+    dpadEl.addEventListener('pointermove', (ev) => {
+      if (activeId === null || ev.pointerId !== activeId) return;
+      applyDir(resolveDir(ev));
+    });
+
+    const end = (ev) => {
+      if (activeId === null || (ev && ev.pointerId !== activeId)) return;
+      activeId = null;
+      applyDir(null);
+    };
+    dpadEl.addEventListener('pointerup', end);
+    dpadEl.addEventListener('pointercancel', end);
+    dpadEl.addEventListener('lostpointercapture', end);
+  }
+
   function bindEvents() {
     const onResize = () => {
       renderer.resize();
@@ -681,8 +730,8 @@
       }
     });
 
-    bindTouch(dom.touchLeft, () => { held.left = true; }, () => { held.left = false; });
-    bindTouch(dom.touchRight, () => { held.right = true; }, () => { held.right = false; });
+    dom.touchControls.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    bindTouchDpad(dom.touchDpad, dom.touchLeft, dom.touchRight);
     bindTouch(dom.touchWeapon, () => { weaponSwitchQueued = true; }, () => {});
     bindTouch(
       dom.touchJump,
