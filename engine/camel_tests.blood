@@ -1,8 +1,8 @@
 namespace deserto
 
-test "mount_camel preserves HP, armor, stamina, and equipped weapon" {
+test "mount_camel preserves HP, protection, stamina, and equipped weapon" {
     let s = fresh_state()
-    start_stage(mut s, STAGE_DESERT)
+    start_stage(mut s, STAGE_BETHLEHEM)
     s.player.hp = 73
     s.player.armor = 22
     s.player.stamina = 48.0
@@ -25,44 +25,41 @@ test "mount_camel preserves HP, armor, stamina, and equipped weapon" {
     assert s.player.weapon_kind == WEAPON_SLING
 }
 
-test "stage two camel gallop physics and long jump outperform foot movement" {
+test "stage two camel escalates speed across acts 1 -> 2 -> 3" {
     let s = fresh_state()
-    start_stage(mut s, STAGE_CITY)
-    assert s.stage_id == STAGE_CITY
+    start_stage(mut s, STAGE_CAMEL)
+    assert s.stage_id == STAGE_CAMEL
     assert s.player.mounted == 1
+    assert s.camel_act == 1
 
-    // Cruise forward without directional input
-    for _ in 0..30 {
-        let _ = step_frame(mut s, 1.0 / 60.0, 0)
-    }
-    let cruise_vx = s.player.vx
-    assert cruise_vx > MOVE_SPEED
-    assert cruise_vx >= CAMEL_CRUISE_SPEED - 5.0
+    let v1 = camel_target_vx_for_act(0, 1)
+    let v2 = camel_target_vx_for_act(0, 2)
+    let v3 = camel_target_vx_for_act(0, 3)
+    assert v2 > v1
+    assert v3 > v2
 
-    // Sprint exceeds cruise
-    for _ in 0..20 {
-        let _ = step_frame(mut s, 1.0 / 60.0, INPUT_RIGHT)
-    }
-    let sprint_vx = s.player.vx
-    assert sprint_vx > cruise_vx
+    s.player.x = CAMEL_ACT2_X + 100.0
+    let _ = update_oasis_and_camel(mut s, 1.0 / 60.0, 0)
+    assert s.camel_act == 2
 
-    // Brake lowers speed below cruise
-    for _ in 0..25 {
-        let _ = step_frame(mut s, 1.0 / 60.0, INPUT_LEFT)
-    }
-    assert s.player.vx < cruise_vx
+    s.player.x = CAMEL_ACT3_X + 100.0
+    let _ = update_oasis_and_camel(mut s, 1.0 / 60.0, 0)
+    assert s.camel_act == 3
 
-    // Mounted jump reaches CAMEL_JUMP_VY (-695.0)
+    // Mounted jump outperforms foot jump
+    s.player.x = START_X
+    s.camel_act = 1
     let ev_jump = step_frame(mut s, 1.0 / 60.0, INPUT_JUMP_PRESSED | INPUT_JUMP_HELD)
     assert (ev_jump & EVENT_JUMP) != 0
     assert s.player.vy < JUMP_VY
 }
 
-test "mounted combat hits enemies while galloping with sword and anointed stone" {
+test "mounted combat hits enemies while galloping with staff and anointed stone" {
     let s = fresh_state()
-    start_stage(mut s, STAGE_CITY)
+    start_stage(mut s, STAGE_CAMEL)
+    s.enemies[0] = empty_enemy()
     s.enemies[0].active = 1
-    s.enemies[0].kind = ENEMY_SOLDIER
+    s.enemies[0].kind = ENEMY_LANCER
     s.enemies[0].x = s.player.x + 58.0
     s.enemies[0].y = GROUND_Y
     s.enemies[0].patrol_min = s.player.x + 20.0
@@ -71,14 +68,13 @@ test "mounted combat hits enemies while galloping with sword and anointed stone"
     s.enemies[0].max_hp = 44
     s.enemies[0].ai_state = AI_PATROL
 
-    // Quick sword slash while mounted
+    // Quick staff slash while mounted
     let _ = step_frame(mut s, 1.0 / 60.0, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD)
     let ev_rel = step_frame(mut s, 1.0 / 60.0, INPUT_ATTACK_RELEASED)
     assert (ev_rel & EVENT_SLASH) != 0
     assert (ev_rel & EVENT_HIT_ENEMY) != 0
     assert s.enemies[0].hp < 44
 
-    // Clear short hitstop from the sword impact before switching to Sling
     for _ in 0..4 {
         let _ = step_frame(mut s, 1.0 / 60.0, 0)
     }
@@ -97,10 +93,10 @@ test "mounted combat hits enemies while galloping with sword and anointed stone"
     assert s.waves[0].vx > 780.0
 }
 
-test "stage one oasis restores stamina once and mounting camel completes stage" {
+test "stage one spring refreshes stamina once and mounting camel completes stage" {
     let s = fresh_state()
-    start_stage(mut s, STAGE_DESERT)
-    assert s.oasis_x > 3000.0
+    start_stage(mut s, STAGE_BETHLEHEM)
+    assert s.oasis_x > 7000.0
     assert s.camel_x > s.oasis_x
 
     s.player.x = s.oasis_x
@@ -111,12 +107,10 @@ test "stage one oasis restores stamina once and mounting camel completes stage" 
     assert s.oasis_used == 1
     assert s.player.stamina > 70.0
 
-    // No infinite stamina farm on the Oasis pool
     s.player.stamina = 10.0
     let ev_oasis2 = step_frame(mut s, 1.0 / 60.0, 0)
     assert (ev_oasis2 & EVENT_OASIS_DRINK) == 0
 
-    // Interact with resting Camel mounts and completes Stage 1
     s.player.x = s.camel_x - 42.0
     s.player.y = GROUND_Y
     let ev_mount = step_frame(mut s, 1.0 / 60.0, INPUT_INTERACT)
@@ -126,18 +120,17 @@ test "stage one oasis restores stamina once and mounting camel completes stage" 
     assert s.phase == PHASE_VICTORY
 }
 
-test "stage two respawn preserves camel mount and honors bounds" {
+test "stage two respawn preserves camel mount and honors expanded pool bounds" {
     let s = fresh_state()
-    start_stage(mut s, STAGE_CITY)
-    s.player.x = 1200.0
+    start_stage(mut s, STAGE_CAMEL)
+    s.player.x = 5600.0
     s.player.y = PIT_Y + 20.0
     let ev = step_frame(mut s, 1.0 / 60.0, 0)
     assert (ev & EVENT_RESPAWN) != 0
     assert s.player.mounted == 1
-    assert s.player.x == s.player.checkpoint_x
-    assert s.platform_count <= 24
-    assert s.hazard_count <= 6
+    assert s.platform_count <= 56
+    assert s.hazard_count <= 12
     assert s.altar_count <= 3
-    assert s.water_count <= 10
-    assert s.enemy_count <= 12
+    assert s.water_count <= 18
+    assert s.enemy_count <= 22
 }

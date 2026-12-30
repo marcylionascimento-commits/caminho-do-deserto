@@ -1,0 +1,94 @@
+namespace deserto
+
+// Stage 1: "O Pastor de Belem" (1 Samuel 16 - 17:34-36)
+// ~8800 px | 3 Acts | Alternate high routes (Water/Protection) | 2 Altars | Bear (Act 2) & Lion (Act 3)
+pub fn build_stage_one(mut s: GameState) {
+    clear_world(mut s)
+    s.stage_id = STAGE_BETHLEHEM
+    s.oasis_x = 8310.0
+    s.camel_x = 8520.0
+    s.goal_x = 8520.0
+    s.goal_y = GROUND_Y
+
+    // --- ACT 1 (0..3000): Rolling Hills of Bethlehem & Flock Pasture ---
+    add_platform(mut s, 0.0, GROUND_Y, 1020.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 1140.0, GROUND_Y, 820.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 2085.0, GROUND_Y, 960.0, 180.0, PLAT_GROUND)
+    // High alternate limestone terraces
+    add_platform(mut s, 320.0, 352.0, 180.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 580.0, 278.0, 190.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 850.0, 328.0, 140.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 1280.0, 344.0, 175.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 1545.0, 268.0, 190.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 2240.0, 336.0, 175.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 2500.0, 262.0, 185.0, 26.0, PLAT_LEDGE)
+
+    // --- ACT 2 (3000..5950): Rocky Crags, Ambushers & Bear Mini-Boss ---
+    add_platform(mut s, 3165.0, GROUND_Y, 860.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 4150.0, GROUND_Y, 760.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 5030.0, GROUND_Y, 980.0, 180.0, PLAT_GROUND)
+    // Vertical ledges & Bear battle terraces
+    add_platform(mut s, 3320.0, 342.0, 165.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 3590.0, 266.0, 185.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 4310.0, 338.0, 165.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 4560.0, 268.0, 160.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 5180.0, 340.0, 150.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 5480.0, 340.0, 150.0, 26.0, PLAT_LEDGE)
+
+    // --- ACT 3 (5950..8800): Shepherd Ridge, Lion Climax & Spring/Camel ---
+    add_platform(mut s, 6135.0, GROUND_Y, 790.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 7050.0, GROUND_Y, 640.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 7815.0, GROUND_Y, 985.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 6290.0, 340.0, 175.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 6560.0, 266.0, 185.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 7200.0, 332.0, 160.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 7440.0, 266.0, 155.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 7920.0, 336.0, 150.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 8160.0, 336.0, 130.0, 26.0, PLAT_LEDGE)
+
+    // Bramble / sharp rock hazards
+    add_hazard(mut s, 825.0, GROUND_Y - 22.0, 68.0, 22.0)
+    add_hazard(mut s, 2640.0, GROUND_Y - 22.0, 72.0, 22.0)
+    add_hazard(mut s, 3760.0, GROUND_Y - 22.0, 70.0, 22.0)
+    add_hazard(mut s, 4690.0, GROUND_Y - 22.0, 70.0, 22.0)
+    add_hazard(mut s, 6670.0, GROUND_Y - 22.0, 68.0, 22.0)
+    add_hazard(mut s, 7420.0, GROUND_Y - 22.0, 66.0, 22.0)
+
+    // 2 Stone Altars separating the 3 Acts
+    add_altar(mut s, 2940.0, GROUND_Y)
+    add_altar(mut s, 5880.0, GROUND_Y)
+
+    // Pickups: Water (Stamina) & Protection/Mantle on high alternate routes
+    add_water(mut s, 410.0, 316.0, 0.0)
+    add_armor_pickup(mut s, 675.0, 244.0, 0.8)
+    add_water(mut s, 1640.0, 234.0, 1.5)
+    add_water(mut s, 2320.0, 300.0, 2.2)
+    add_armor_pickup(mut s, 2595.0, 228.0, 2.9)
+    add_water(mut s, 3680.0, 232.0, 3.6)
+    add_armor_pickup(mut s, 4640.0, 234.0, 4.3)
+    add_water(mut s, 5255.0, 306.0, 5.0)
+    add_water(mut s, 5555.0, 306.0, 5.7)
+    add_armor_pickup(mut s, 6650.0, 232.0, 0.4)
+    add_water(mut s, 7515.0, 232.0, 1.2)
+    add_water(mut s, 7995.0, 302.0, 2.0)
+
+    // Enemies: Act 1 scouts, Act 2 ambushers + BEAR, Act 3 guardians + LION
+    add_enemy(mut s, ENEMY_LANCER, 660.0, GROUND_Y, 480.0, 790.0)
+    add_enemy(mut s, ENEMY_ARCHER, 920.0, 328.0, 865.0, 975.0)
+    add_enemy(mut s, ENEMY_LANCER, 1460.0, GROUND_Y, 1200.0, 1880.0)
+    add_enemy(mut s, ENEMY_SHIELD, 2360.0, GROUND_Y, 2120.0, 2600.0)
+    add_enemy(mut s, ENEMY_ARCHER, 2590.0, 262.0, 2520.0, 2660.0)
+
+    add_enemy(mut s, ENEMY_LANCER, 3440.0, GROUND_Y, 3200.0, 3720.0)
+    add_enemy(mut s, ENEMY_ARCHER, 3680.0, 266.0, 3610.0, 3755.0)
+    add_enemy(mut s, ENEMY_SHIELD, 4430.0, GROUND_Y, 4190.0, 4660.0)
+    add_enemy(mut s, ENEMY_LANCER, 4790.0, GROUND_Y, 4620.0, 4890.0)
+    // Act 2 Mini-Boss: Syrian Bear
+    add_enemy(mut s, ENEMY_BEAR, 5400.0, GROUND_Y, 5060.0, 5780.0)
+
+    add_enemy(mut s, ENEMY_LANCER, 6460.0, GROUND_Y, 6180.0, 6640.0)
+    add_enemy(mut s, ENEMY_ARCHER, 6650.0, 266.0, 6580.0, 6725.0)
+    add_enemy(mut s, ENEMY_SHIELD, 7330.0, GROUND_Y, 7090.0, 7640.0)
+    // Act 3 Climax Mini-Boss: Judah Lion guarding the ridge & sheepfold
+    add_enemy(mut s, ENEMY_LION, 8040.0, GROUND_Y, 7835.0, 8380.0)
+}

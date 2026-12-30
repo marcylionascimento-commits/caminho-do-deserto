@@ -52,6 +52,12 @@
   --color-roller-highlight: #9c623d;
   --color-roller-bronze: #c9974f;
   --color-scroll-stat-bg: rgba(94, 56, 36, 0.11);
+  --color-pause-scrim: rgba(16, 8, 11, 0.68);
+  --color-pause-card: rgba(36, 19, 23, 0.94);
+  --color-pause-ghost-bg: rgba(250, 241, 223, 0.08);
+  --color-stone-glow: #92eaff;
+  --color-stone-bg: rgba(28, 72, 92, 0.72);
+  --color-notch: rgba(250, 241, 223, 0.85);
 
   /* Typography */
   --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
@@ -1201,6 +1207,131 @@ body {
   display: none;
 }
 
+.icon-btn[hidden],
+.hud-pill[hidden] {
+  display: none;
+}
+
+.hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.24rem 0.62rem;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--color-sand-light);
+  background-color: var(--color-surface-glass);
+  border: 1px solid var(--color-border-soft);
+  backdrop-filter: blur(8px);
+  white-space: nowrap;
+}
+
+.stones-pill {
+  background-color: var(--color-stone-bg);
+  border-color: var(--color-stone-glow);
+  color: var(--color-stone-glow);
+}
+
+.camel-act-badge {
+  background-color: var(--color-altar-bg);
+  border-color: var(--color-sand-gold);
+  color: var(--color-sand-light);
+}
+
+.boss-track {
+  position: relative;
+}
+
+.boss-notch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background-color: var(--color-notch);
+  pointer-events: none;
+}
+
+.notch-65 {
+  left: 65%;
+}
+
+.notch-30 {
+  left: 30%;
+}
+
+/* Artisan Pause Overlay */
+.overlay-pause {
+  align-items: center;
+  justify-content: center;
+  background-color: var(--color-pause-scrim);
+  backdrop-filter: blur(6px);
+  padding: 1rem;
+}
+
+.pause-card {
+  width: min(92%, 340px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.5rem 1.75rem;
+  border-radius: var(--radius-frame);
+  background-color: var(--color-pause-card);
+  border: 1.5px solid var(--color-dlg-border);
+  outline: 1px solid var(--color-border-soft);
+  outline-offset: -6px;
+  box-shadow: 0 22px 48px var(--color-shadow-deep);
+  text-align: center;
+}
+
+.pause-stage {
+  font-family: var(--font-body);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-sand-gold);
+}
+
+.pause-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: var(--color-sand-light);
+  line-height: 1.15;
+}
+
+.pause-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.25rem;
+}
+
+.pause-btn {
+  width: 100%;
+  padding: 0.68rem 1rem;
+  font-size: 0.92rem;
+}
+
+.pause-btn-ghost {
+  background-color: var(--color-pause-ghost-bg);
+  color: var(--color-sand-light);
+  border: 1px solid var(--color-border-mid);
+  box-shadow: none;
+}
+
+.pause-hint {
+  margin: 0.15rem 0 0;
+  font-size: 0.74rem;
+  color: var(--color-sand-subtle);
+}
+
 @media (hover: hover) {
   .dlg-skip-btn:hover {
     border-color: var(--color-sand-gold);
@@ -1209,6 +1340,11 @@ body {
 
   .scroll-cta-secondary:hover {
     background-color: var(--color-parchment-mid);
+  }
+
+  .pause-btn-ghost:hover {
+    border-color: var(--color-sand-gold);
+    background-color: var(--color-surface-glass-strong);
   }
 }
 
@@ -1249,9 +1385,45 @@ body {
     font-size: 0.92rem;
     line-height: 1.4;
   }
+
+  .pause-card {
+    padding: 0.95rem 1.25rem;
+    gap: 0.45rem;
+  }
+
+  .pause-title {
+    font-size: 1.28rem;
+  }
+
+  .pause-actions {
+    gap: 0.4rem;
+  }
+
+  .pause-btn {
+    padding: 0.5rem 0.85rem;
+    font-size: 0.84rem;
+  }
+
+  .pause-hint {
+    display: none;
+  }
 }
 
 @media (max-width: 640px) {
+  .hud-actions {
+    gap: 0.3rem;
+  }
+
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .hud-pill {
+    font-size: 0.66rem;
+    padding: 0.18rem 0.46rem;
+  }
+
   .dlg-portrait {
     width: 60px;
     height: 60px;
@@ -1289,6 +1461,8 @@ body {
   .altar-toast,
   .overlay,
   .overlay-inner,
+  .overlay-pause,
+  .pause-card,
   .icon-btn,
   .cta-btn,
   .stat-fill,
@@ -1296,12 +1470,14 @@ body {
   .boss-hud,
   .boss-fill,
   .weapon-pill,
+  .hud-pill,
   .stage-btn {
     transition-property: opacity, visibility;
     transition-duration: 120ms;
   }
 
   .overlay-inner,
+  .pause-card,
   .altar-toast {
     transform: none;
   }

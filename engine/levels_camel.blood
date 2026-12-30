@@ -1,0 +1,96 @@
+namespace deserto
+
+// Stage 2: "A Mensagem ao Acampamento" (1 Samuel 17:17-22)
+// ~14400 px continuous Camel ride divided into 3 escalating stages:
+//   Act 1 (0..4800): Estrada de Belem (medium speed)
+//   Act 2 (4800..9800): Desfiladeiro / Emboscada (high speed + cliffside archers)
+//   Act 3 (9800..14400): Chegada sob Cerco (final sprint to Israel camp gates)
+pub fn build_stage_city(mut s: GameState) {
+    clear_world(mut s)
+    s.stage_id = STAGE_CAMEL
+    s.camel_act = 1
+    s.goal_x = 14080.0
+    s.goal_y = GROUND_Y
+    let _ = mount_camel(mut s)
+
+    // --- ACT 1 (0..4800): Estrada de Belem ---
+    add_platform(mut s, 0.0, GROUND_Y, 1340.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 1495.0, GROUND_Y, 1280.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 2940.0, GROUND_Y, 1120.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 4225.0, GROUND_Y, 1080.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 960.0, 322.0, 180.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 2120.0, 316.0, 180.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 3560.0, 314.0, 180.0, 26.0, PLAT_LEDGE)
+
+    // --- ACT 2 (4800..9800): Desfiladeiro / Emboscada ---
+    add_platform(mut s, 5475.0, GROUND_Y, 1240.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 6890.0, GROUND_Y, 1260.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 8330.0, GROUND_Y, 1520.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 5780.0, 304.0, 175.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 6360.0, 286.0, 165.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 7280.0, 302.0, 180.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 7820.0, 276.0, 165.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 8760.0, 306.0, 180.0, 26.0, PLAT_LEDGE)
+
+    // --- ACT 3 (9800..14400): Chegada sob Cerco ---
+    add_platform(mut s, 10035.0, GROUND_Y, 1340.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 11560.0, GROUND_Y, 1240.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 12990.0, GROUND_Y, 1410.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 10440.0, 302.0, 175.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 11020.0, 284.0, 165.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 12040.0, 298.0, 180.0, 26.0, PLAT_LEDGE)
+    add_platform(mut s, 13300.0, 308.0, 170.0, 26.0, PLAT_LEDGE)
+
+    // Barricades & road boulders (10 hazards across 3 acts)
+    add_hazard(mut s, 820.0, GROUND_Y - 24.0, 68.0, 24.0)
+    add_hazard(mut s, 1940.0, GROUND_Y - 24.0, 72.0, 24.0)
+    add_hazard(mut s, 3360.0, GROUND_Y - 24.0, 72.0, 24.0)
+    add_hazard(mut s, 5660.0, GROUND_Y - 24.0, 74.0, 24.0)
+    add_hazard(mut s, 6460.0, GROUND_Y - 24.0, 74.0, 24.0)
+    add_hazard(mut s, 7640.0, GROUND_Y - 24.0, 74.0, 24.0)
+    add_hazard(mut s, 9120.0, GROUND_Y - 24.0, 72.0, 24.0)
+    add_hazard(mut s, 10720.0, GROUND_Y - 24.0, 72.0, 24.0)
+    add_hazard(mut s, 11880.0, GROUND_Y - 24.0, 72.0, 24.0)
+    add_hazard(mut s, 13520.0, GROUND_Y - 24.0, 68.0, 24.0)
+
+    // 2 Stone Altars marking Act 1->2 and Act 2->3 transitions
+    add_altar(mut s, 4680.0, GROUND_Y)
+    add_altar(mut s, 9680.0, GROUND_Y)
+
+    // Water & Protection pickups along jump arcs (14 total)
+    add_water(mut s, 620.0, GROUND_Y - 34.0, 0.2)
+    add_water(mut s, 1420.0, 324.0, 0.9)
+    add_armor_pickup(mut s, 2210.0, 282.0, 1.5)
+    add_water(mut s, 2860.0, 322.0, 2.2)
+    add_water(mut s, 4145.0, 326.0, 2.9)
+    add_water(mut s, 5390.0, 322.0, 3.6)
+    add_armor_pickup(mut s, 6440.0, 252.0, 4.3)
+    add_water(mut s, 6800.0, 320.0, 5.0)
+    add_water(mut s, 8240.0, 320.0, 5.7)
+    add_armor_pickup(mut s, 8850.0, 272.0, 0.5)
+    add_water(mut s, 9940.0, 322.0, 1.1)
+    add_water(mut s, 11465.0, 320.0, 1.8)
+    add_armor_pickup(mut s, 12130.0, 264.0, 2.5)
+    add_water(mut s, 12895.0, 320.0, 3.2)
+
+    // Enemies: Act 1 scouts, Act 2 cliffside archers & ambushers, Act 3 siege defenders
+    add_enemy(mut s, ENEMY_LANCER, 1140.0, GROUND_Y, 960.0, 1280.0)
+    add_enemy(mut s, ENEMY_LANCER, 2480.0, GROUND_Y, 2220.0, 2720.0)
+    add_enemy(mut s, ENEMY_SHIELD, 3780.0, GROUND_Y, 3580.0, 3980.0)
+
+    add_enemy(mut s, ENEMY_ARCHER, 5865.0, 304.0, 5805.0, 5930.0)
+    add_enemy(mut s, ENEMY_LANCER, 6160.0, GROUND_Y, 5920.0, 6400.0)
+    add_enemy(mut s, ENEMY_ARCHER, 6440.0, 286.0, 6385.0, 6505.0)
+    add_enemy(mut s, ENEMY_SHIELD, 7090.0, GROUND_Y, 6940.0, 7420.0)
+    add_enemy(mut s, ENEMY_ARCHER, 7370.0, 302.0, 7305.0, 7440.0)
+    add_enemy(mut s, ENEMY_ARCHER, 7900.0, 276.0, 7845.0, 7965.0)
+    add_enemy(mut s, ENEMY_LANCER, 8620.0, GROUND_Y, 8390.0, 8980.0)
+    add_enemy(mut s, ENEMY_ARCHER, 8850.0, 306.0, 8785.0, 8920.0)
+
+    add_enemy(mut s, ENEMY_SHIELD, 10280.0, GROUND_Y, 10090.0, 10540.0)
+    add_enemy(mut s, ENEMY_ARCHER, 10525.0, 302.0, 10465.0, 10595.0)
+    add_enemy(mut s, ENEMY_LANCER, 11120.0, GROUND_Y, 10900.0, 11340.0)
+    add_enemy(mut s, ENEMY_ARCHER, 12130.0, 298.0, 12065.0, 12200.0)
+    add_enemy(mut s, ENEMY_SHIELD, 12520.0, GROUND_Y, 12260.0, 12760.0)
+    add_enemy(mut s, ENEMY_LANCER, 13260.0, GROUND_Y, 13040.0, 13440.0)
+}

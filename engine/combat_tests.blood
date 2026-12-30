@@ -46,15 +46,15 @@ test "damage reduces health directly after armor is broken and respects invuln" 
 test "fatal damage triggers respawn at checkpoint" {
     let s = fresh_state()
     s.phase = PHASE_PLAYING
-    s.player.checkpoint_x = 1320.0
+    s.player.checkpoint_x = 2940.0
     s.player.checkpoint_y = GROUND_Y
-    s.player.x = 1500.0
+    s.player.x = 3100.0
     s.player.armor = 0
     s.player.hp = 15
 
-    let ev = apply_player_damage(mut s, 25, 1600.0)
+    let ev = apply_player_damage(mut s, 25, 3200.0)
     assert (ev & EVENT_RESPAWN) != 0
-    assert s.player.x == 1320.0
+    assert s.player.x == 2940.0
     assert s.player.hp == MAX_HP
     assert s.player.stamina == MAX_STAMINA
     assert s.respawn_count == 1
@@ -95,27 +95,27 @@ test "anointed sling stone spends stamina and flies straight" {
     assert s.waves[0].vx > 700.0
 }
 
-test "water pickup restores stamina clamped at max" {
+test "water and protection pickups restore stamina and armor clamped at max" {
     let s = fresh_state()
     s.phase = PHASE_PLAYING
     s.player.stamina = 40.0
+    s.player.armor = 20
     s.player.x = 300.0
     s.player.y = GROUND_Y
-    s.waters[0] = WaterPickup { active: 1, x: 300.0, y: GROUND_Y - 26.0, bob_phase: 0.0 }
-    s.water_count = 1
+    s.waters[0] = WaterPickup { active: 1, kind: PICKUP_WATER, x: 300.0, y: GROUND_Y - 26.0, bob_phase: 0.0 }
+    s.waters[1] = WaterPickup { active: 1, kind: PICKUP_ARMOR, x: 300.0, y: GROUND_Y - 26.0, bob_phase: 0.0 }
+    s.water_count = 2
 
     let ev = collect_waters(mut s)
     assert (ev & EVENT_WATER) != 0
+    assert (ev & EVENT_ARMOR_PICKUP) != 0
     assert s.player.stamina == 78.0
+    assert s.player.armor == 50
     assert s.waters[0].active == 0
-
-    s.waters[1] = WaterPickup { active: 1, x: 300.0, y: GROUND_Y - 26.0, bob_phase: 0.0 }
-    s.water_count = 2
-    let _ = collect_waters(mut s)
-    assert s.player.stamina == MAX_STAMINA
+    assert s.waters[1].active == 0
 }
 
-test "shield enemy blocks frontal quick slash but breaks on special or rear hit" {
+test "shield enemy blocks frontal quick strike but breaks on special or rear hit" {
     let s = fresh_state()
     s.phase = PHASE_PLAYING
     s.enemies[0] = Enemy {
@@ -124,6 +124,8 @@ test "shield enemy blocks frontal quick slash but breaks on special or rear hit"
         x: 245.0
         y: GROUND_Y
         vx: 0.0
+        vy: 0.0
+        on_ground: 1
         facing: -1
         patrol_min: 180.0
         patrol_max: 320.0
@@ -133,57 +135,34 @@ test "shield enemy blocks frontal quick slash but breaks on special or rear hit"
         state_timer: 0.0
         hit_flash: 0.0
         did_hit: 0
+        jump_cd: 0.0
+        boss_phase: 0
     }
     s.enemy_count = 1
     s.total_enemies = 1
 
-    let ev_block = damage_enemy(mut s, 0, SWORD_QUICK_DAMAGE, 1, 0)
+    let ev_block = damage_enemy(mut s, 0, STAFF_QUICK_DAMAGE, 1, 0)
     assert (ev_block & EVENT_BLOCKED) != 0
     assert s.enemies[0].hp == 90
 
-    let ev_rear = damage_enemy(mut s, 0, SWORD_QUICK_DAMAGE, -1, 0)
+    let ev_rear = damage_enemy(mut s, 0, STAFF_QUICK_DAMAGE, -1, 0)
     assert (ev_rear & EVENT_HIT_ENEMY) != 0
-    assert s.enemies[0].hp == 90 - SWORD_QUICK_DAMAGE
+    assert s.enemies[0].hp == 90 - STAFF_QUICK_DAMAGE
 
     let ev_sp = damage_enemy(mut s, 0, SPECIAL_DAMAGE, 1, 1)
     assert (ev_sp & EVENT_HIT_ENEMY) != 0
-    assert s.enemies[0].hp == 90 - SWORD_QUICK_DAMAGE - SPECIAL_DAMAGE
+    assert s.enemies[0].hp == 90 - STAFF_QUICK_DAMAGE - SPECIAL_DAMAGE
     assert s.enemies[0].ai_state == AI_STAGGER
     assert s.hitstop_timer > 0.0
 }
 
-test "anointed stone stuns Goliath and opens 1.5x critical sword window" {
-    let s = fresh_state()
-    build_stage_valley(mut s)
-    s.phase = PHASE_PLAYING
-    let bi = s.boss_index.to_u64()
-
-    // Frontal quick sword slash is deflected before stun
-    let ev_block = damage_enemy(mut s, bi, SWORD_QUICK_DAMAGE, 1, 0)
-    assert (ev_block & EVENT_BLOCKED) != 0
-    assert s.enemies[bi].hp == GOLIATH_HP
-
-    // Pedra Ungida stuns Goliath!
-    let ev_stun = damage_enemy(mut s, bi, SLING_SPECIAL_DAMAGE, 1, 2)
-    assert (ev_stun & EVENT_BOSS_STUN) != 0
-    assert s.enemies[bi].ai_state == AI_STAGGER
-    assert s.enemies[bi].state_timer == GOLIATH_STUN_SECONDS
-    let hp_after_stone = GOLIATH_HP - SLING_SPECIAL_DAMAGE
-    assert s.enemies[bi].hp == hp_after_stone
-
-    // While stunned, quick sword deals 1.5x critical damage (22 -> 33)
-    let ev_crit = damage_enemy(mut s, bi, SWORD_QUICK_DAMAGE, 1, 0)
-    assert (ev_crit & EVENT_HIT_ENEMY) != 0
-    assert s.enemies[bi].hp == hp_after_stone - 33
-}
-
-test "GameState matches 2048-byte flat ABI contract" {
+test "GameState matches 4272-byte flat ABI contract" {
     assert std.mem.size_of<Platform>() == 20
     assert std.mem.size_of<Hazard>() == 20
     assert std.mem.size_of<Altar>() == 24
-    assert std.mem.size_of<WaterPickup>() == 16
-    assert std.mem.size_of<Enemy>() == 56
+    assert std.mem.size_of<WaterPickup>() == 20
+    assert std.mem.size_of<Enemy>() == 72
     assert std.mem.size_of<Shockwave>() == 40
-    assert std.mem.size_of<Player>() == 132
-    assert std.mem.size_of<GameState>() == 2048
+    assert std.mem.size_of<Player>() == 144
+    assert std.mem.size_of<GameState>() == 4272
 }

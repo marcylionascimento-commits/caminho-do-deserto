@@ -1,19 +1,44 @@
 namespace deserto
 
-// Camel mount tuning for Stage 2: "A Mensagem ao Exercito de Israel"
-pub const CAMEL_CRUISE_SPEED: f32 = 350.0
-pub const CAMEL_SPRINT_SPEED: f32 = 455.0
-pub const CAMEL_BRAKE_SPEED: f32 = 225.0
-pub const CAMEL_ACCEL: f32 = 1650.0
-pub const CAMEL_JUMP_VY: f32 = -695.0
+// Camel mount tuning for Stage 2: "A Mensagem ao Acampamento" (3 continuous acts)
+pub const CAMEL_ACT1_CRUISE: f32 = 310.0
+pub const CAMEL_ACT1_SPRINT: f32 = 400.0
+pub const CAMEL_ACT1_BRAKE: f32 = 205.0
+
+pub const CAMEL_ACT2_CRUISE: f32 = 385.0
+pub const CAMEL_ACT2_SPRINT: f32 = 485.0
+pub const CAMEL_ACT2_BRAKE: f32 = 250.0
+
+pub const CAMEL_ACT3_CRUISE: f32 = 445.0
+pub const CAMEL_ACT3_SPRINT: f32 = 545.0
+pub const CAMEL_ACT3_BRAKE: f32 = 295.0
+
+pub const CAMEL_CRUISE_SPEED: f32 = 310.0
+pub const CAMEL_SPRINT_SPEED: f32 = 400.0
+pub const CAMEL_BRAKE_SPEED: f32 = 205.0
+pub const CAMEL_ACCEL: f32 = 1750.0
+pub const CAMEL_JUMP_VY: f32 = -705.0
 pub const CAMEL_STEP_INTERVAL: f32 = 0.16
 pub const OASIS_STAMINA_RESTORE: f32 = 55.0
 
-// Mounts David onto the camel while preserving HP, armor, stamina, and weapon.
+pub fn camel_act_for_x(x: f32) -> u32 {
+    if x >= CAMEL_ACT3_X {
+        3
+    } else if x >= CAMEL_ACT2_X {
+        2
+    } else {
+        1
+    }
+}
+
+// Mounts David onto the camel while preserving HP, protection, stamina, stones, and weapon.
 pub fn mount_camel(mut s: GameState) -> u32 {
     s.player.mounted = 1
     s.player.mount_anim = 0.45
     s.player.facing = 1
+    if s.stage_id == STAGE_CAMEL {
+        s.camel_act = camel_act_for_x(s.player.x)
+    }
     EVENT_MOUNT_CAMEL
 }
 
@@ -24,20 +49,45 @@ pub fn dismount_camel(mut s: GameState) {
     s.player.mount_anim = 0.0
 }
 
-// Assisted continuous forward gallop with tactical sprint/brake control.
-pub fn camel_target_vx(input_flags: u32) -> f32 {
+// Assisted continuous forward gallop escalating across Acts 1 -> 2 -> 3.
+pub fn camel_target_vx_for_act(input_flags: u32, act: u32) -> f32 {
     let move_left = (input_flags & INPUT_LEFT) != 0
     let move_right = (input_flags & INPUT_RIGHT) != 0
-    if move_right && !move_left {
-        CAMEL_SPRINT_SPEED
-    } else if move_left && !move_right {
-        CAMEL_BRAKE_SPEED
+    let cruise = if act == 3 {
+        CAMEL_ACT3_CRUISE
+    } else if act == 2 {
+        CAMEL_ACT2_CRUISE
     } else {
-        CAMEL_CRUISE_SPEED
+        CAMEL_ACT1_CRUISE
+    }
+    let sprint = if act == 3 {
+        CAMEL_ACT3_SPRINT
+    } else if act == 2 {
+        CAMEL_ACT2_SPRINT
+    } else {
+        CAMEL_ACT1_SPRINT
+    }
+    let brake = if act == 3 {
+        CAMEL_ACT3_BRAKE
+    } else if act == 2 {
+        CAMEL_ACT2_BRAKE
+    } else {
+        CAMEL_ACT1_BRAKE
+    }
+    if move_right && !move_left {
+        sprint
+    } else if move_left && !move_right {
+        brake
+    } else {
+        cruise
     }
 }
 
-// Updates Stage 1 Oasis stamina refresh and resting camel mounting trigger.
+pub fn camel_target_vx(input_flags: u32) -> f32 {
+    camel_target_vx_for_act(input_flags, 1)
+}
+
+// Updates Stage 1 resting spring / camel trigger and Stage 2 continuous act escalation.
 pub fn update_oasis_and_camel(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     let events: u32 = 0
 
@@ -45,25 +95,37 @@ pub fn update_oasis_and_camel(mut s: GameState, dt: f32, input_flags: u32) -> u3
         s.player.mount_anim = std.f32.max(0.0, s.player.mount_anim - dt)
     }
 
+    if s.stage_id == STAGE_CAMEL {
+        s.camel_act = camel_act_for_x(s.player.x)
+    }
+
+    // Spring / creek rest refresh (Stage 1 brook / oasis or Stage 3 Brook of Elah)
     if s.oasis_x > 0.0 && s.oasis_used == 0 {
         let odx = s.player.x - s.oasis_x
         let ody = s.player.y - GROUND_Y
         let aodx = if odx < 0.0 { -odx } else { odx }
-        let aody = if ody < 0.0 { -ody } else { ody }
-        if aodx < 78.0 && aody < 52.0 {
+        let aody = if ody < 0.0 { -ody } else { dy_abs(0.0) }
+        let _ = aody
+        if aodx < 82.0 && dy_abs(ody) < 58.0 {
             s.oasis_used = 1
             s.player.stamina = clamp_stamina(s.player.stamina + OASIS_STAMINA_RESTORE, s.player.max_stamina)
             events = events | EVENT_OASIS_DRINK
         }
     }
 
-    if s.stage_id == STAGE_DESERT && s.camel_x > 0.0 && s.player.mounted == 0 && s.phase == PHASE_PLAYING {
+    // Optional emergency smooth stone refill at Stage 3 arena edge if David spends all 5
+    if s.stage_id == STAGE_VALLEY && s.boss_active == 1 && s.player.smooth_stones == 0 && s.player.x < GOLIATH_ARENA_LOCK_X + 95.0 && s.player.on_ground == 1 && (input_flags & INPUT_INTERACT) != 0 {
+        s.player.smooth_stones = 1
+        events = events | EVENT_SMOOTH_STONE
+    }
+
+    if s.stage_id == STAGE_BETHLEHEM && s.camel_x > 0.0 && s.player.mounted == 0 && s.phase == PHASE_PLAYING {
         let dx = s.player.x - s.camel_x
         let dy = s.player.y - GROUND_Y
         let adx = if dx < 0.0 { -dx } else { dx }
-        let ady = if dy < 0.0 { -dy } else { dy }
+        let ady = dy_abs(dy)
         let interact = (input_flags & INPUT_INTERACT) != 0
-        if (interact && adx < 68.0 && ady < 68.0) || (s.player.x >= s.camel_x - 24.0 && ady < 68.0) {
+        if (interact && adx < 72.0 && ady < 72.0) || (s.player.x >= s.camel_x - 24.0 && ady < 72.0) {
             events = events | mount_camel(mut s)
             s.phase = PHASE_VICTORY
             s.player.vx = 0.0
@@ -73,4 +135,8 @@ pub fn update_oasis_and_camel(mut s: GameState, dt: f32, input_flags: u32) -> u3
     }
 
     events
+}
+
+priv fn dy_abs(v: f32) -> f32 {
+    if v < 0.0 { -v } else { v }
 }

@@ -5,10 +5,12 @@ pub const PHASE_READY: u32 = 0
 pub const PHASE_PLAYING: u32 = 1
 pub const PHASE_VICTORY: u32 = 2
 
-// Stage IDs
+// Stage IDs (1 Samuel 16-17 chronology)
+pub const STAGE_BETHLEHEM: u32 = 1
+pub const STAGE_CAMEL: u32 = 2
+pub const STAGE_VALLEY: u32 = 3
 pub const STAGE_DESERT: u32 = 1
 pub const STAGE_CITY: u32 = 2
-pub const STAGE_VALLEY: u32 = 3
 
 // Input bitmask from browser host
 pub const INPUT_LEFT: u32 = 1
@@ -45,10 +47,27 @@ pub const EVENT_BOSS_SLAM: u32 = 524288
 pub const EVENT_MOUNT_CAMEL: u32 = 1048576
 pub const EVENT_OASIS_DRINK: u32 = 2097152
 pub const EVENT_CAMEL_STEP: u32 = 4194304
+pub const EVENT_ARMOR_PICKUP: u32 = 8388608
+pub const EVENT_SMOOTH_STONE: u32 = 16777216
+pub const EVENT_BOSS_PHASE: u32 = 33554432
+pub const EVENT_SPEAR_EMBED: u32 = 67108864
+pub const EVENT_BOSS_KNEEL: u32 = 134217728
+pub const EVENT_SWORD_UNLOCK: u32 = 268435456
 
 // Modular weapon IDs
-pub const WEAPON_SWORD: u32 = 0
+pub const WEAPON_STAFF: u32 = 0
 pub const WEAPON_SLING: u32 = 1
+pub const WEAPON_SWORD: u32 = 2
+
+// Pickup kinds
+pub const PICKUP_WATER: u32 = 0
+pub const PICKUP_ARMOR: u32 = 1
+pub const PICKUP_SMOOTH_STONE: u32 = 2
+
+// Platform kinds
+pub const PLAT_GROUND: u32 = 0
+pub const PLAT_LEDGE: u32 = 1
+pub const PLAT_SPEAR: u32 = 2
 
 // Player attack states
 pub const ATK_NONE: u32 = 0
@@ -57,10 +76,13 @@ pub const ATK_CHARGE: u32 = 2
 pub const ATK_SPECIAL_RELEASE: u32 = 3
 
 // Enemy kinds
+pub const ENEMY_LANCER: u32 = 0
 pub const ENEMY_SOLDIER: u32 = 0
 pub const ENEMY_SHIELD: u32 = 1
 pub const ENEMY_ARCHER: u32 = 2
 pub const ENEMY_GOLIATH: u32 = 3
+pub const ENEMY_BEAR: u32 = 4
+pub const ENEMY_LION: u32 = 5
 
 // Enemy AI states
 pub const AI_PATROL: u32 = 0
@@ -69,6 +91,11 @@ pub const AI_ATTACK: u32 = 2
 pub const AI_COOLDOWN: u32 = 3
 pub const AI_STAGGER: u32 = 4
 pub const AI_SLAM_TELEGRAPH: u32 = 5
+pub const AI_SPEAR_TELEGRAPH: u32 = 6
+pub const AI_ROCK_TELEGRAPH: u32 = 7
+pub const AI_BOSS_KNEEL: u32 = 8
+pub const AI_CHARGE_TELEGRAPH: u32 = 9
+pub const AI_LEAP: u32 = 10
 
 // Projectile / shockwave kinds
 pub const PROJ_ANOINTING_WAVE: u32 = 0
@@ -76,66 +103,93 @@ pub const PROJ_SLING_STONE: u32 = 1
 pub const PROJ_ANOINTED_STONE: u32 = 2
 pub const PROJ_ENEMY_JAVELIN: u32 = 3
 pub const PROJ_BOSS_WAVE: u32 = 4
+pub const PROJ_BOSS_SPEAR: u32 = 5
+pub const PROJ_FALLING_ROCK: u32 = 6
+pub const PROJ_SMOOTH_STONE: u32 = 7
 
 // World dimensions (Y increases downward to match Canvas 2D)
 pub const VIEW_WIDTH: f32 = 960.0
-pub const LEVEL_WIDTH: f32 = 4260.0
-pub const CITY_LEVEL_WIDTH: f32 = 5400.0
-pub const VALLEY_LEVEL_WIDTH: f32 = 4320.0
+pub const LEVEL_WIDTH: f32 = 8800.0
+pub const CITY_LEVEL_WIDTH: f32 = 14400.0
+pub const VALLEY_LEVEL_WIDTH: f32 = 9200.0
 pub const GROUND_Y: f32 = 440.0
 pub const PIT_Y: f32 = 600.0
 pub const START_X: f32 = 120.0
 pub const START_Y: f32 = 440.0
 
-// Arena bounds for Stage 2 Goliath encounter
-pub const GOLIATH_ARENA_LOCK_X: f32 = 3260.0
-pub const GOLIATH_TRIGGER_X: f32 = 3340.0
-pub const GOLIATH_START_X: f32 = 3820.0
+// Stage 2 Camel continuous 3-act boundaries
+pub const CAMEL_ACT2_X: f32 = 4800.0
+pub const CAMEL_ACT3_X: f32 = 9800.0
+
+// Stage 3 Creek & Goliath Arena bounds
+pub const ELAH_CREEK_X: f32 = 5400.0
+pub const GOLIATH_ARENA_LOCK_X: f32 = 7960.0
+pub const GOLIATH_TRIGGER_X: f32 = 8080.0
+pub const GOLIATH_START_X: f32 = 8680.0
 
 // Hitbox dimensions (anchor = bottom-center feet)
 pub const PLAYER_HALF_W: f32 = 14.0
 pub const PLAYER_H: f32 = 54.0
 pub const ENEMY_HALF_W: f32 = 16.0
 pub const ENEMY_H: f32 = 54.0
-pub const GOLIATH_HALF_W: f32 = 32.0
-pub const GOLIATH_H: f32 = 104.0
+pub const BEAR_HALF_W: f32 = 28.0
+pub const BEAR_H: f32 = 68.0
+pub const LION_HALF_W: f32 = 26.0
+pub const LION_H: f32 = 56.0
+pub const GOLIATH_HALF_W: f32 = 34.0
+pub const GOLIATH_H: f32 = 112.0
+pub const GOLIATH_FOREHEAD_H: f32 = 36.0
 
 // Combat & resource tuning
 pub const MAX_HP: i32 = 100
 pub const MAX_ARMOR: i32 = 60
 pub const MAX_STAMINA: f32 = 100.0
-pub const STAMINA_REGEN_PER_SEC: f32 = 6.5
-pub const SPECIAL_CHARGE_TIME: f32 = 0.38
-pub const SPECIAL_STAMINA_COST: f32 = 32.0
+pub const MAX_SMOOTH_STONES: u32 = 5
+pub const STAMINA_REGEN_PER_SEC: f32 = 6.8
+pub const SPECIAL_CHARGE_TIME: f32 = 0.36
+pub const SPECIAL_STAMINA_COST: f32 = 30.0
 pub const SPECIAL_DAMAGE: i32 = 48
-pub const SWORD_QUICK_DAMAGE: i32 = 22
+pub const STAFF_QUICK_DAMAGE: i32 = 22
+pub const SWORD_QUICK_DAMAGE: i32 = 30
+pub const SWORD_SPECIAL_DAMAGE: i32 = 58
 pub const SLING_QUICK_DAMAGE: i32 = 18
 pub const SLING_SPECIAL_DAMAGE: i32 = 42
-pub const SLING_CHARGE_TIME: f32 = 0.34
+pub const SMOOTH_STONE_DAMAGE: i32 = 72
+pub const SLING_CHARGE_TIME: f32 = 0.32
 pub const SLING_STAMINA_COST: f32 = 24.0
+pub const SMOOTH_STONE_STAMINA_COST: f32 = 18.0
 pub const WATER_STAMINA_RESTORE: f32 = 38.0
-pub const ALTAR_HP_HEAL: i32 = 40
-pub const ALTAR_STAMINA_HEAL: f32 = 50.0
+pub const ARMOR_PICKUP_RESTORE: i32 = 30
+pub const ALTAR_HP_HEAL: i32 = 45
+pub const ALTAR_STAMINA_HEAL: f32 = 55.0
 pub const PLAYER_INVULN_TIME: f32 = 1.05
-pub const HAZARD_DAMAGE: i32 = 20
-pub const SOLDIER_DAMAGE: i32 = 18
-pub const SHIELD_ENEMY_DAMAGE: i32 = 24
-pub const ARCHER_DAMAGE: i32 = 16
-pub const GOLIATH_HP: i32 = 280
+pub const HAZARD_DAMAGE: i32 = 18
+pub const SOLDIER_DAMAGE: i32 = 16
+pub const SHIELD_ENEMY_DAMAGE: i32 = 22
+pub const ARCHER_DAMAGE: i32 = 14
+pub const BEAR_HP: i32 = 145
+pub const BEAR_DAMAGE: i32 = 24
+pub const LION_HP: i32 = 175
+pub const LION_DAMAGE: i32 = 22
+pub const GOLIATH_HP: i32 = 360
+pub const GOLIATH_P2_THRESHOLD: i32 = 234
+pub const GOLIATH_P3_THRESHOLD: i32 = 108
 pub const GOLIATH_SPEAR_DAMAGE: i32 = 26
-pub const GOLIATH_WAVE_DAMAGE: i32 = 22
-pub const GOLIATH_STUN_SECONDS: f32 = 2.8
+pub const GOLIATH_WAVE_DAMAGE: i32 = 20
+pub const GOLIATH_ROCK_DAMAGE: i32 = 18
+pub const GOLIATH_STUN_SECONDS: f32 = 2.6
+pub const SPEAR_PLATFORM_SECONDS: f32 = 5.5
 pub const HITSTOP_HEAVY: f32 = 0.065
 pub const HITSTOP_BOSS: f32 = 0.085
 pub const HITSTOP_LIGHT: f32 = 0.032
 
 // Fixed pool capacities
-pub const MAX_PLATFORMS: u64 = 24
-pub const MAX_HAZARDS: u64 = 6
+pub const MAX_PLATFORMS: u64 = 56
+pub const MAX_HAZARDS: u64 = 12
 pub const MAX_ALTARS: u64 = 3
-pub const MAX_WATERS: u64 = 10
-pub const MAX_ENEMIES: u64 = 12
-pub const MAX_WAVES: u64 = 8
+pub const MAX_WATERS: u64 = 18
+pub const MAX_ENEMIES: u64 = 22
+pub const MAX_WAVES: u64 = 16
 
 // 20 bytes
 @repr(C) @derive(Copy)
@@ -168,16 +222,17 @@ pub struct Altar {
     pub glow_timer: f32
 }
 
-// 16 bytes
+// 20 bytes (5 x 4B)
 @repr(C) @derive(Copy)
 pub struct WaterPickup {
     pub active: u32
+    pub kind: u32
     pub x: f32
     pub y: f32
     pub bob_phase: f32
 }
 
-// 56 bytes
+// 72 bytes (18 x 4B)
 @repr(C) @derive(Copy)
 pub struct Enemy {
     pub active: u32
@@ -185,6 +240,8 @@ pub struct Enemy {
     pub x: f32
     pub y: f32
     pub vx: f32
+    pub vy: f32
+    pub on_ground: u32
     pub facing: i32
     pub patrol_min: f32
     pub patrol_max: f32
@@ -194,6 +251,8 @@ pub struct Enemy {
     pub state_timer: f32
     pub hit_flash: f32
     pub did_hit: u32
+    pub jump_cd: f32
+    pub boss_phase: u32
 }
 
 // 40 bytes (10 x 4B)
@@ -211,7 +270,7 @@ pub struct Shockwave {
     pub hit_mask: u32
 }
 
-// 132 bytes (33 x 4B)
+// 144 bytes (36 x 4B)
 @repr(C)
 pub struct Player {
     pub x: f32
@@ -247,9 +306,12 @@ pub struct Player {
     pub mounted: u32
     pub gallop_cycle: f32
     pub mount_anim: f32
+    pub smooth_stones: u32
+    pub sword_unlocked: u32
+    pub creek_collected: u32
 }
 
-// Flat ABI snapshot shared with browser host (exact 2048 bytes, 4-byte aligned)
+// Flat ABI snapshot shared with browser host (exact 4272 bytes, 4-byte aligned)
 @repr(C)
 pub struct GameState {
     pub phase: u32                    // 0
@@ -275,13 +337,18 @@ pub struct GameState {
     pub oasis_x: f32                  // 80
     pub oasis_used: u32               // 84
     pub camel_x: f32                  // 88
-    pub player: Player                // 92..224
-    pub platforms: [Platform; 24]     // 224..704
-    pub hazards: [Hazard; 6]          // 704..824
-    pub altars: [Altar; 3]            // 824..896
-    pub waters: [WaterPickup; 10]     // 896..1056
-    pub enemies: [Enemy; 12]          // 1056..1728
-    pub waves: [Shockwave; 8]         // 1728..2048
+    pub camel_act: u32                // 92
+    pub spear_plat_idx: i32           // 96
+    pub spear_plat_timer: f32         // 100
+    pub creek_x: f32                  // 104
+    pub boss_phase: u32               // 108
+    pub player: Player                // 112..256
+    pub platforms: [Platform; 56]     // 256..1376
+    pub hazards: [Hazard; 12]         // 1376..1616
+    pub altars: [Altar; 3]            // 1616..1688
+    pub waters: [WaterPickup; 18]     // 1688..2048
+    pub enemies: [Enemy; 22]          // 2048..3632
+    pub waves: [Shockwave; 16]        // 3632..4272
 }
 
 pub fn empty_platform() -> Platform {
@@ -297,16 +364,18 @@ pub fn empty_altar() -> Altar {
 }
 
 pub fn empty_water() -> WaterPickup {
-    WaterPickup { active: 0, x: 0.0, y: 0.0, bob_phase: 0.0 }
+    WaterPickup { active: 0, kind: PICKUP_WATER, x: 0.0, y: 0.0, bob_phase: 0.0 }
 }
 
 pub fn empty_enemy() -> Enemy {
     Enemy {
         active: 0
-        kind: ENEMY_SOLDIER
+        kind: ENEMY_LANCER
         x: 0.0
         y: 0.0
         vx: 0.0
+        vy: 0.0
+        on_ground: 1
         facing: -1
         patrol_min: 0.0
         patrol_max: 0.0
@@ -316,6 +385,8 @@ pub fn empty_enemy() -> Enemy {
         state_timer: 0.0
         hit_flash: 0.0
         did_hit: 0
+        jump_cd: 0.0
+        boss_phase: 0
     }
 }
 
@@ -352,7 +423,7 @@ pub fn default_player() -> Player {
         max_stamina: MAX_STAMINA
         invuln_timer: 0.0
         hit_flash: 0.0
-        weapon_kind: WEAPON_SWORD
+        weapon_kind: WEAPON_STAFF
         attack_state: ATK_NONE
         attack_timer: 0.0
         charge_time: 0.0
@@ -369,11 +440,22 @@ pub fn default_player() -> Player {
         mounted: 0
         gallop_cycle: 0.0
         mount_anim: 0.0
+        smooth_stones: 0
+        sword_unlocked: 0
+        creek_collected: 0
     }
 }
 
-pub fn default_platforms() -> [Platform; 24] {
+pub fn default_platforms() -> [Platform; 56] {
     [
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
+        empty_platform(), empty_platform(), empty_platform(), empty_platform(),
         empty_platform(), empty_platform(), empty_platform(), empty_platform(),
         empty_platform(), empty_platform(), empty_platform(), empty_platform(),
         empty_platform(), empty_platform(), empty_platform(), empty_platform(),
@@ -383,10 +465,11 @@ pub fn default_platforms() -> [Platform; 24] {
     ]
 }
 
-pub fn default_hazards() -> [Hazard; 6] {
+pub fn default_hazards() -> [Hazard; 12] {
     [
-        empty_hazard(), empty_hazard(), empty_hazard(),
-        empty_hazard(), empty_hazard(), empty_hazard()
+        empty_hazard(), empty_hazard(), empty_hazard(), empty_hazard(),
+        empty_hazard(), empty_hazard(), empty_hazard(), empty_hazard(),
+        empty_hazard(), empty_hazard(), empty_hazard(), empty_hazard()
     ]
 }
 
@@ -394,35 +477,65 @@ pub fn default_altars() -> [Altar; 3] {
     [empty_altar(), empty_altar(), empty_altar()]
 }
 
-pub fn default_waters() -> [WaterPickup; 10] {
+pub fn default_waters() -> [WaterPickup; 18] {
     [
-        empty_water(), empty_water(), empty_water(), empty_water(), empty_water(),
-        empty_water(), empty_water(), empty_water(), empty_water(), empty_water()
+        empty_water(), empty_water(), empty_water(), empty_water(), empty_water(), empty_water(),
+        empty_water(), empty_water(), empty_water(), empty_water(), empty_water(), empty_water(),
+        empty_water(), empty_water(), empty_water(), empty_water(), empty_water(), empty_water()
     ]
 }
 
-pub fn default_enemies() -> [Enemy; 12] {
+pub fn default_enemies() -> [Enemy; 22] {
     [
         empty_enemy(), empty_enemy(), empty_enemy(), empty_enemy(),
         empty_enemy(), empty_enemy(), empty_enemy(), empty_enemy(),
-        empty_enemy(), empty_enemy(), empty_enemy(), empty_enemy()
+        empty_enemy(), empty_enemy(), empty_enemy(), empty_enemy(),
+        empty_enemy(), empty_enemy(), empty_enemy(), empty_enemy(),
+        empty_enemy(), empty_enemy(), empty_enemy(), empty_enemy(),
+        empty_enemy(), empty_enemy()
     ]
 }
 
-pub fn default_waves() -> [Shockwave; 8] {
+pub fn default_waves() -> [Shockwave; 16] {
     [
+        empty_wave(), empty_wave(), empty_wave(), empty_wave(),
+        empty_wave(), empty_wave(), empty_wave(), empty_wave(),
         empty_wave(), empty_wave(), empty_wave(), empty_wave(),
         empty_wave(), empty_wave(), empty_wave(), empty_wave()
     ]
 }
 
 pub fn active_level_width(s: GameState) -> f32 {
-    if s.stage_id == STAGE_CITY {
+    if s.stage_id == STAGE_CAMEL {
         CITY_LEVEL_WIDTH
     } else if s.stage_id == STAGE_VALLEY {
         VALLEY_LEVEL_WIDTH
     } else {
         LEVEL_WIDTH
+    }
+}
+
+pub fn enemy_half_w(kind: u32) -> f32 {
+    if kind == ENEMY_GOLIATH {
+        GOLIATH_HALF_W
+    } else if kind == ENEMY_BEAR {
+        BEAR_HALF_W
+    } else if kind == ENEMY_LION {
+        LION_HALF_W
+    } else {
+        ENEMY_HALF_W
+    }
+}
+
+pub fn enemy_height(kind: u32) -> f32 {
+    if kind == ENEMY_GOLIATH {
+        GOLIATH_H
+    } else if kind == ENEMY_BEAR {
+        BEAR_H
+    } else if kind == ENEMY_LION {
+        LION_H
+    } else {
+        ENEMY_H
     }
 }
 
@@ -437,20 +550,25 @@ pub fn fresh_state() -> GameState {
         total_enemies: 0
         respawn_count: 0
         altar_toast_timer: 0.0
-        goal_x: 4020.0
+        goal_x: 8520.0
         goal_y: GROUND_Y
         platform_count: 0
         hazard_count: 0
         altar_count: 0
         water_count: 0
         enemy_count: 0
-        stage_id: STAGE_DESERT
+        stage_id: STAGE_BETHLEHEM
         boss_index: -1
         boss_active: 0
         arena_lock_x: 0.0
         oasis_x: 0.0
         oasis_used: 0
         camel_x: 0.0
+        camel_act: 0
+        spear_plat_idx: -1
+        spear_plat_timer: 0.0
+        creek_x: 0.0
+        boss_phase: 0
         player: default_player()
         platforms: default_platforms()
         hazards: default_hazards()
