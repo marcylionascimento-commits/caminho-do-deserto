@@ -5,6 +5,7 @@
   const { DesertAudio, DesertRenderer } = window.CaminhoDeserto;
 
   const EXPECTED_STATE_SIZE = 2024;
+  const WASM_URL = 'game.wasm?v=0.2.1-2024';
   const PHASE_READY = 0;
   const PHASE_PLAYING = 1;
   const PHASE_VICTORY = 2;
@@ -742,15 +743,32 @@
     return bytes;
   }
 
+  function validateWasmExports(exports) {
+    if (!exports || typeof exports.game_state_size !== 'function') {
+      throw new Error('Exportação game_state_size ausente');
+    }
+    const size = exports.game_state_size() >>> 0;
+    if (size !== EXPECTED_STATE_SIZE) {
+      throw new Error(`Tamanho inesperado de GameState: ${size}`);
+    }
+    if (typeof exports.game_start_stage !== 'function') {
+      throw new Error('Exportação game_start_stage ausente');
+    }
+    if (typeof exports.blood_alloc !== 'function') {
+      throw new Error('Exportação blood_alloc ausente');
+    }
+    return exports;
+  }
+
   async function loadWasm() {
     const embedded = window.CaminhoDeserto && window.CaminhoDeserto.WASM_B64;
     if (embedded && typeof fetch !== 'function') {
       const res = await WebAssembly.instantiate(decodeWasmBase64(embedded), {});
-      return res.instance.exports;
+      return validateWasmExports(res.instance.exports);
     }
 
     try {
-      const response = await fetch('game.wasm');
+      const response = await fetch(WASM_URL, { cache: 'no-cache' });
       if (!response.ok) throw new Error(`HTTP ${response.status} ao carregar game.wasm`);
       let result;
       if (typeof WebAssembly.instantiateStreaming === 'function') {
@@ -762,11 +780,11 @@
       } else {
         result = await WebAssembly.instantiate(await response.arrayBuffer(), {});
       }
-      return result.instance.exports;
+      return validateWasmExports(result.instance.exports);
     } catch (err) {
       if (embedded) {
         const res = await WebAssembly.instantiate(decodeWasmBase64(embedded), {});
-        return res.instance.exports;
+        return validateWasmExports(res.instance.exports);
       }
       throw err;
     }
@@ -801,8 +819,9 @@
       if (pendingStartStage > 0) startStageRun(pendingStartStage);
     } catch (err) {
       console.error('Erro ao iniciar Caminho do Deserto:', err);
+      const detail = err && err.message ? ` (${err.message})` : '';
       dom.overlayTitle.querySelector('.game-subtitle').textContent =
-        'Não foi possível carregar o módulo WebAssembly.';
+        `Não foi possível carregar o módulo WebAssembly${detail}.`;
       dom.btnStart.disabled = true;
     }
   }

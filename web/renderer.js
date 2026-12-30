@@ -2,6 +2,27 @@
 // Pre-allocated particle ring buffers avoid per-frame GC allocations for locked 60 FPS.
 
 (() => {
+  if (
+    typeof CanvasRenderingContext2D !== 'undefined' &&
+    typeof CanvasRenderingContext2D.prototype.roundRect !== 'function'
+  ) {
+    CanvasRenderingContext2D.prototype.roundRect = function roundRect(x, y, w, h, radii) {
+      const raw = Array.isArray(radii) ? radii[0] : radii;
+      const r = Math.max(0, Math.min(Number(raw) || 0, Math.abs(w) / 2, Math.abs(h) / 2));
+      this.moveTo(x + r, y);
+      this.lineTo(x + w - r, y);
+      this.quadraticCurveTo(x + w, y, x + w, y + r);
+      this.lineTo(x + w, y + h - r);
+      this.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      this.lineTo(x + r, y + h);
+      this.quadraticCurveTo(x, y + h, x, y + h - r);
+      this.lineTo(x, y + r);
+      this.quadraticCurveTo(x, y, x + r, y);
+      this.closePath();
+      return this;
+    };
+  }
+
   const LOGICAL_W = 960;
   const LOGICAL_H = 540;
   const MAX_PARTICLES = 140;
