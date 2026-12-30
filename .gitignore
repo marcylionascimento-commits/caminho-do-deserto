@@ -1,0 +1,8 @@
+.blood/
+*.o
+*.ll
+*.so
+*.dylib
+*.a
+.vercel/
+.DS_Store
