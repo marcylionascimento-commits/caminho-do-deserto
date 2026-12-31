@@ -297,6 +297,14 @@ def main():
     save_both(ds_sheet, "david_sling.png")
     manifest["sprites"]["david_sling"] = {"file": "david_sling.png", "cols": 4, "rows": 2, "frameW": 128, "frameH": 128, "pivot": "bottom-center"}
 
+    # 1c. David Charged Walk (row 0: whirling sling walk, row 1: charged staff walk, 4x2 cells of 128x128)
+    print("Slicing david_charge_walk...")
+    dcw_rgba = remove_background_floodfill(Image.open(RAW_DIR / "david_charge_walk.jpg"), tol=44, protect_warm_glow=True, decon_passes=2, clear_enclosed_white=True)
+    dcw_rows = row_ink_bands(dcw_rgba, 2)
+    dcw_sheet = build_grid_sheet(dcw_rgba, [0, 1], 4, 128, 128, 112, dcw_rows)
+    save_both(dcw_sheet, "david_charge_walk.png")
+    manifest["sprites"]["david_charge_walk"] = {"file": "david_charge_walk.png", "cols": 4, "rows": 2, "frameW": 128, "frameH": 128, "pivot": "bottom-center"}
+
     # 2. David on Donkey (2x4 -> 4x2 cells of 160x160)
     print("Slicing david_donkey...")
     dd_rgba = remove_background_floodfill(Image.open(RAW_DIR / "david_donkey.jpg"), tol=44, protect_warm_glow=True, decon_passes=2)

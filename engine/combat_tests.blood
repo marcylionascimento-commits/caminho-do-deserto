@@ -285,7 +285,7 @@ test "enemy death states distinguish normal fainting vs special pulverization an
     assert s.enemies[e1].vx == 0.0
 
     // After DEATH_SPECIAL_DURATION, special death clears while normal death continues
-    for _ in 0..46 {
+    for _ in 0..50 {
         let _ = update_enemies(mut s, 1.0 / 60.0)
     }
     assert s.enemies[e1].active == 0
@@ -293,7 +293,7 @@ test "enemy death states distinguish normal fainting vs special pulverization an
     assert s.enemies[e0].death_state == DEATH_DYING_NORMAL
 
     // After DEATH_NORMAL_DURATION, normal death clears cleanly
-    for _ in 0..30 {
+    for _ in 0..26 {
         let _ = update_enemies(mut s, 1.0 / 60.0)
     }
     assert s.enemies[e0].active == 0

@@ -45,7 +45,7 @@ export class KingdomSpriteAtlas {
   }
 
   async loadAll(onProgress = null) {
-    const res = await fetch(`${this.basePath}/manifest.json`, { cache: 'no-store' });
+    const res = await fetch(`${this.basePath}/manifest.json?v=0.8.1`, { cache: 'no-store' });
     if (!res.ok) {
       throw new Error(`manifest.json HTTP ${res.status}`);
     }

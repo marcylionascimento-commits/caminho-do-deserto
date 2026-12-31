@@ -632,7 +632,7 @@ async function boot() {
   try {
     setPreloader(15, 'Inicializando motor Blood (WASM)...');
     const inlineB64 = window.CaminhoDeserto?.WASM_B64 || null;
-    await bridge.init('game.wasm?v=0.8.0-4916', inlineB64);
+    await bridge.init('game.wasm?v=0.8.1-4916', inlineB64);
 
     setPreloader(30, 'Carregando sprites HD-2D (Hi-Bit Pixel Art)...');
     const kingdomAtlas = new KingdomSpriteAtlas('assets/kingdom');

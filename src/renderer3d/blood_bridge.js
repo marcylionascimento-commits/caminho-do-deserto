@@ -14,8 +14,8 @@ export const DEATH_ALIVE = 0;
 export const DEATH_DYING_NORMAL = 1;
 export const DEATH_DYING_SPECIAL = 2;
 export const DEATH_NORMAL_DURATION = 1.05;
-export const DEATH_SPECIAL_XRAY_TIME = 0.30;
-export const DEATH_SPECIAL_DURATION = 0.72;
+export const DEATH_SPECIAL_XRAY_TIME = 0.35;
+export const DEATH_SPECIAL_DURATION = 0.78;
 export const PLAYER_DEATH_DURATION = 1.05;
 export const ENEMY_HP_BAR_DURATION = 5.0;
 
@@ -460,7 +460,7 @@ export class BloodWasmBridge {
     this.fallbackMode = false;
   }
 
-  async init(wasmUrl = 'game.wasm?v=0.8.0-4916', inlineBase64 = null) {
+  async init(wasmUrl = 'game.wasm?v=0.8.1-4916', inlineBase64 = null) {
     const imports = {
       env: {},
     };
