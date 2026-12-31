@@ -116,8 +116,12 @@ function setPaused(next) {
   if (paused) clearInputs();
 }
 
+let lastMountedState = null;
+
 function syncMountButtons(mounted) {
   const isMounted = Boolean(mounted);
+  if (lastMountedState === isMounted) return;
+  lastMountedState = isMounted;
   if (dom.btnMount) {
     dom.btnMount.classList.toggle('is-active', isMounted);
     dom.btnMount.textContent = isMounted ? 'Descer (M)' : 'Montar (M)';
@@ -226,6 +230,7 @@ function updateHud(snap) {
     const anointPct = p.stamina >= 30 ? 100 : (p.stamina / 30) * 100;
     dom.barAnoint.style.width = `${Math.max(0, Math.min(100, anointPct))}%`;
   }
+  syncMountButtons(p.mounted);
 }
 
 function bindTouchButton(el, onDown, onUp = null) {
