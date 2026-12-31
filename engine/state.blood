@@ -96,6 +96,7 @@ pub const AI_ROCK_TELEGRAPH: u32 = 7
 pub const AI_BOSS_KNEEL: u32 = 8
 pub const AI_CHARGE_TELEGRAPH: u32 = 9
 pub const AI_LEAP: u32 = 10
+pub const AI_SEEK_DROP_EDGE: u32 = 11
 
 // Projectile / shockwave kinds
 pub const PROJ_ANOINTING_WAVE: u32 = 0
@@ -232,7 +233,7 @@ pub struct WaterPickup {
     pub bob_phase: f32
 }
 
-// 72 bytes (18 x 4B)
+// 80 bytes (20 x 4B)
 @repr(C) @derive(Copy)
 pub struct Enemy {
     pub active: u32
@@ -253,6 +254,8 @@ pub struct Enemy {
     pub did_hit: u32
     pub jump_cd: f32
     pub boss_phase: u32
+    pub turn_cd: f32
+    pub drop_dir: i32
 }
 
 // 40 bytes (10 x 4B)
@@ -311,7 +314,7 @@ pub struct Player {
     pub creek_collected: u32
 }
 
-// Flat ABI snapshot shared with browser host (exact 4272 bytes, 4-byte aligned)
+// Flat ABI snapshot shared with browser host (exact 4448 bytes, 4-byte aligned)
 @repr(C)
 pub struct GameState {
     pub phase: u32                    // 0
@@ -347,8 +350,8 @@ pub struct GameState {
     pub hazards: [Hazard; 12]         // 1376..1616
     pub altars: [Altar; 3]            // 1616..1688
     pub waters: [WaterPickup; 18]     // 1688..2048
-    pub enemies: [Enemy; 22]          // 2048..3632
-    pub waves: [Shockwave; 16]        // 3632..4272
+    pub enemies: [Enemy; 22]          // 2048..3808
+    pub waves: [Shockwave; 16]        // 3808..4448
 }
 
 pub fn empty_platform() -> Platform {
@@ -387,6 +390,8 @@ pub fn empty_enemy() -> Enemy {
         did_hit: 0
         jump_cd: 0.0
         boss_phase: 0
+        turn_cd: 0.0
+        drop_dir: 0
     }
 }
 

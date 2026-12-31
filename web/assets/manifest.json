@@ -1,0 +1,738 @@
+{
+  "version": "1.0.0",
+  "generatedBy": "scripts/slice_assets.py",
+  "sprites": {
+    "david_donkey": {
+      "src": "assets/sprites/david_donkey.png",
+      "width": 1536,
+      "height": 1536,
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "cols": 6,
+      "rows": 6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1.0
+      },
+      "animations": {
+        "idle": {
+          "row": 0,
+          "frames": 6,
+          "fps": 7,
+          "loop": true
+        },
+        "walk": {
+          "row": 1,
+          "frames": 6,
+          "fps": 10,
+          "loop": true
+        },
+        "gallop": {
+          "row": 2,
+          "frames": 6,
+          "fps": 13,
+          "loop": true
+        },
+        "jump": {
+          "row": 3,
+          "frames": 6,
+          "fps": 10,
+          "loop": false
+        },
+        "attack": {
+          "row": 4,
+          "frames": 6,
+          "fps": 12,
+          "loop": false,
+          "synthesized": true
+        },
+        "hurt": {
+          "row": 5,
+          "frames": 6,
+          "fps": 10,
+          "loop": false,
+          "synthesized": true
+        }
+      },
+      "synthesizedRows": [
+        "attack",
+        "hurt"
+      ]
+    },
+    "david_foot": {
+      "src": "assets/sprites/david_foot.png",
+      "width": 960,
+      "height": 960,
+      "frameWidth": 160,
+      "frameHeight": 160,
+      "cols": 6,
+      "rows": 6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1.0
+      },
+      "animations": {
+        "idle": {
+          "row": 0,
+          "frames": 6,
+          "fps": 7,
+          "loop": true
+        },
+        "run": {
+          "row": 1,
+          "frames": 6,
+          "fps": 12,
+          "loop": true
+        },
+        "jump": {
+          "row": 2,
+          "frames": 6,
+          "fps": 10,
+          "loop": true
+        },
+        "sling_attack": {
+          "row": 3,
+          "frames": 6,
+          "fps": 12,
+          "loop": true
+        },
+        "special_slash": {
+          "row": 4,
+          "frames": 6,
+          "fps": 13,
+          "loop": true
+        },
+        "hurt_defeat": {
+          "row": 5,
+          "frames": 6,
+          "fps": 9,
+          "loop": false
+        }
+      },
+      "gridDetected": {
+        "xs": [
+          203,
+          496,
+          789,
+          1082,
+          1376,
+          1669,
+          1961
+        ],
+        "ys": [
+          29,
+          206,
+          384,
+          562,
+          740,
+          917,
+          1095
+        ]
+      }
+    },
+    "donkey_alone": {
+      "src": "assets/sprites/donkey_alone.png",
+      "width": 1152,
+      "height": 1152,
+      "frameWidth": 192,
+      "frameHeight": 192,
+      "cols": 6,
+      "rows": 6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1.0
+      },
+      "animations": {
+        "idle": {
+          "row": 0,
+          "frames": 6,
+          "fps": 6,
+          "loop": true
+        },
+        "grazing": {
+          "row": 1,
+          "frames": 6,
+          "fps": 5,
+          "loop": true
+        },
+        "walk": {
+          "row": 2,
+          "frames": 6,
+          "fps": 9,
+          "loop": true
+        },
+        "gallop": {
+          "row": 3,
+          "frames": 6,
+          "fps": 12,
+          "loop": true
+        },
+        "jump": {
+          "row": 4,
+          "frames": 6,
+          "fps": 10,
+          "loop": true
+        },
+        "hurt": {
+          "row": 5,
+          "frames": 6,
+          "fps": 9,
+          "loop": true
+        }
+      },
+      "gridDetected": {
+        "xs": [
+          203,
+          496,
+          789,
+          1082,
+          1375,
+          1668,
+          1961
+        ],
+        "ys": [
+          29,
+          206,
+          384,
+          562,
+          739,
+          917,
+          1095
+        ]
+      }
+    },
+    "spearman": {
+      "src": "assets/sprites/spearman.png",
+      "width": 960,
+      "height": 960,
+      "frameWidth": 160,
+      "frameHeight": 160,
+      "cols": 6,
+      "rows": 6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1.0
+      },
+      "animations": {
+        "idle": {
+          "row": 0,
+          "frames": 6,
+          "fps": 6,
+          "loop": true
+        },
+        "walk": {
+          "row": 1,
+          "frames": 6,
+          "fps": 9,
+          "loop": true
+        },
+        "jump": {
+          "row": 2,
+          "frames": 6,
+          "fps": 10,
+          "loop": true
+        },
+        "spear_attack": {
+          "row": 3,
+          "frames": 6,
+          "fps": 12,
+          "loop": true
+        },
+        "hurt": {
+          "row": 4,
+          "frames": 6,
+          "fps": 9,
+          "loop": true
+        },
+        "defeat": {
+          "row": 5,
+          "frames": 6,
+          "fps": 8,
+          "loop": false
+        }
+      },
+      "gridDetected": {
+        "xs": [
+          203,
+          496,
+          789,
+          1082,
+          1375,
+          1668,
+          1961
+        ],
+        "ys": [
+          29,
+          206,
+          384,
+          562,
+          739,
+          917,
+          1095
+        ]
+      }
+    },
+    "shield_guard": {
+      "src": "assets/sprites/shield_guard.png",
+      "width": 960,
+      "height": 960,
+      "frameWidth": 160,
+      "frameHeight": 160,
+      "cols": 6,
+      "rows": 6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1.0
+      },
+      "animations": {
+        "idle": {
+          "row": 0,
+          "frames": 6,
+          "fps": 6,
+          "loop": true
+        },
+        "walk": {
+          "row": 1,
+          "frames": 6,
+          "fps": 8,
+          "loop": true
+        },
+        "shield_block": {
+          "row": 2,
+          "frames": 6,
+          "fps": 8,
+          "loop": true
+        },
+        "attack": {
+          "row": 3,
+          "frames": 6,
+          "fps": 12,
+          "loop": true
+        },
+        "hurt": {
+          "row": 4,
+          "frames": 6,
+          "fps": 9,
+          "loop": true
+        },
+        "defeat": {
+          "row": 5,
+          "frames": 6,
+          "fps": 8,
+          "loop": false
+        }
+      },
+      "gridDetected": {
+        "xs": [
+          203,
+          496,
+          789,
+          1082,
+          1375,
+          1668,
+          1961
+        ],
+        "ys": [
+          29,
+          206,
+          384,
+          562,
+          739,
+          917,
+          1095
+        ]
+      }
+    },
+    "archer": {
+      "src": "assets/sprites/archer.png",
+      "width": 960,
+      "height": 960,
+      "frameWidth": 160,
+      "frameHeight": 160,
+      "cols": 6,
+      "rows": 6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1.0
+      },
+      "animations": {
+        "idle": {
+          "row": 0,
+          "frames": 6,
+          "fps": 6,
+          "loop": true
+        },
+        "walk": {
+          "row": 1,
+          "frames": 6,
+          "fps": 9,
+          "loop": true
+        },
+        "jump": {
+          "row": 2,
+          "frames": 6,
+          "fps": 10,
+          "loop": true
+        },
+        "aim_shoot": {
+          "row": 3,
+          "frames": 6,
+          "fps": 11,
+          "loop": true
+        },
+        "hurt": {
+          "row": 4,
+          "frames": 6,
+          "fps": 9,
+          "loop": true
+        },
+        "defeat": {
+          "row": 5,
+          "frames": 6,
+          "fps": 8,
+          "loop": false
+        }
+      },
+      "gridDetected": {
+        "xs": [
+          203,
+          496,
+          789,
+          1082,
+          1375,
+          1668,
+          1961
+        ],
+        "ys": [
+          29,
+          206,
+          384,
+          562,
+          739,
+          917,
+          1095
+        ]
+      }
+    },
+    "bear": {
+      "src": "assets/sprites/bear.png",
+      "width": 1152,
+      "height": 1152,
+      "frameWidth": 192,
+      "frameHeight": 192,
+      "cols": 6,
+      "rows": 6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1.0
+      },
+      "animations": {
+        "idle": {
+          "row": 0,
+          "frames": 6,
+          "fps": 6,
+          "loop": true
+        },
+        "run": {
+          "row": 1,
+          "frames": 6,
+          "fps": 10,
+          "loop": true
+        },
+        "leap": {
+          "row": 2,
+          "frames": 6,
+          "fps": 10,
+          "loop": true
+        },
+        "claw_attack": {
+          "row": 3,
+          "frames": 6,
+          "fps": 12,
+          "loop": true
+        },
+        "hurt": {
+          "row": 4,
+          "frames": 6,
+          "fps": 9,
+          "loop": true
+        },
+        "defeat": {
+          "row": 5,
+          "frames": 6,
+          "fps": 8,
+          "loop": false
+        }
+      },
+      "gridDetected": {
+        "xs": [
+          203,
+          496,
+          789,
+          1082,
+          1375,
+          1668,
+          1961
+        ],
+        "ys": [
+          29,
+          206,
+          384,
+          562,
+          739,
+          917,
+          1095
+        ]
+      }
+    },
+    "lion": {
+      "src": "assets/sprites/lion.png",
+      "width": 1152,
+      "height": 1152,
+      "frameWidth": 192,
+      "frameHeight": 192,
+      "cols": 6,
+      "rows": 6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1.0
+      },
+      "animations": {
+        "idle": {
+          "row": 0,
+          "frames": 6,
+          "fps": 7,
+          "loop": true
+        },
+        "run": {
+          "row": 1,
+          "frames": 6,
+          "fps": 12,
+          "loop": true
+        },
+        "pounce": {
+          "row": 2,
+          "frames": 6,
+          "fps": 11,
+          "loop": true
+        },
+        "roar_bite": {
+          "row": 3,
+          "frames": 6,
+          "fps": 12,
+          "loop": true
+        },
+        "hurt": {
+          "row": 4,
+          "frames": 6,
+          "fps": 9,
+          "loop": true
+        },
+        "defeat": {
+          "row": 5,
+          "frames": 6,
+          "fps": 8,
+          "loop": false
+        }
+      },
+      "gridDetected": {
+        "xs": [
+          203,
+          496,
+          684,
+          789,
+          1083,
+          1376,
+          1669
+        ],
+        "ys": [
+          29,
+          206,
+          384,
+          562,
+          739,
+          917,
+          1095
+        ]
+      }
+    },
+    "goliath": {
+      "src": "assets/sprites/goliath.png",
+      "width": 1536,
+      "height": 1536,
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "cols": 6,
+      "rows": 6,
+      "pivot": {
+        "x": 0.5,
+        "y": 1.0
+      },
+      "animations": {
+        "idle_walk": {
+          "row": 0,
+          "frames": 6,
+          "fps": 7,
+          "loop": true
+        },
+        "spear_throw": {
+          "row": 1,
+          "frames": 6,
+          "fps": 11,
+          "loop": true
+        },
+        "shield_slam": {
+          "row": 2,
+          "frames": 6,
+          "fps": 11,
+          "loop": true
+        },
+        "charge": {
+          "row": 3,
+          "frames": 6,
+          "fps": 12,
+          "loop": true
+        },
+        "hurt_stun": {
+          "row": 4,
+          "frames": 6,
+          "fps": 9,
+          "loop": true
+        },
+        "kneel_defeat": {
+          "row": 5,
+          "frames": 6,
+          "fps": 8,
+          "loop": false
+        }
+      },
+      "gridDetected": {
+        "xs": [
+          203,
+          496,
+          789,
+          1082,
+          1375,
+          1668,
+          1961
+        ],
+        "ys": [
+          29,
+          209,
+          390,
+          571,
+          751,
+          932,
+          1095
+        ]
+      }
+    }
+  },
+  "tiles": {
+    "ground_left": {
+      "src": "assets/tiles/ground_left.png",
+      "width": 260,
+      "height": 316
+    },
+    "ground_mid": {
+      "src": "assets/tiles/ground_mid.png",
+      "width": 258,
+      "height": 292
+    },
+    "ground_right": {
+      "src": "assets/tiles/ground_right.png",
+      "width": 261,
+      "height": 305
+    },
+    "ground_fill": {
+      "src": "assets/tiles/ground_fill.png",
+      "width": 258,
+      "height": 261
+    },
+    "plat_small": {
+      "src": "assets/tiles/plat_small.png",
+      "width": 240,
+      "height": 196
+    },
+    "plat_wide": {
+      "src": "assets/tiles/plat_wide.png",
+      "width": 351,
+      "height": 233
+    },
+    "olive_tree_1": {
+      "src": "assets/tiles/olive_tree_1.png",
+      "width": 326,
+      "height": 306
+    },
+    "olive_tree_2": {
+      "src": "assets/tiles/olive_tree_2.png",
+      "width": 353,
+      "height": 306
+    },
+    "wall_left": {
+      "src": "assets/tiles/wall_left.png",
+      "width": 221,
+      "height": 236
+    },
+    "wall_right": {
+      "src": "assets/tiles/wall_right.png",
+      "width": 214,
+      "height": 182
+    },
+    "spikes": {
+      "src": "assets/tiles/spikes.png",
+      "width": 268,
+      "height": 195
+    },
+    "altar_lit": {
+      "src": "assets/tiles/altar_lit.png",
+      "width": 272,
+      "height": 274
+    },
+    "pickup_water": {
+      "src": "assets/tiles/pickup_water.png",
+      "width": 153,
+      "height": 183
+    },
+    "pickup_stone": {
+      "src": "assets/tiles/pickup_stone.png",
+      "width": 187,
+      "height": 170
+    },
+    "pickup_shield": {
+      "src": "assets/tiles/pickup_shield.png",
+      "width": 227,
+      "height": 228
+    },
+    "tent_israel": {
+      "src": "assets/tiles/tent_israel.png",
+      "width": 484,
+      "height": 275
+    },
+    "tent_philistine": {
+      "src": "assets/tiles/tent_philistine.png",
+      "width": 475,
+      "height": 309
+    }
+  },
+  "bg": {
+    "sky": {
+      "src": "assets/bg/bg_sky.png",
+      "width": 1923,
+      "height": 313,
+      "speed": 0.1
+    },
+    "city": {
+      "src": "assets/bg/bg_city.png",
+      "width": 1923,
+      "height": 313,
+      "speed": 0.3
+    },
+    "hills": {
+      "src": "assets/bg/bg_hills.png",
+      "width": 1923,
+      "height": 307,
+      "speed": 0.6
+    }
+  }
+}

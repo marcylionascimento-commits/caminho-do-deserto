@@ -5,26 +5,35 @@ pub const ENEMY_JUMP_GAP_VY: f32 = -530.0
 pub const ENEMY_JUMP_UP_VY: f32 = -595.0
 pub const LION_JUMP_UP_VY: f32 = -640.0
 pub const BEAR_JUMP_UP_VY: f32 = -555.0
+pub const ENEMY_DEADZONE_X: f32 = 24.0
+pub const ENEMY_TURN_COOLDOWN: f32 = 0.35
+pub const ENEMY_MAX_JUMP_DIST: f32 = 175.0
+pub const BEAST_MAX_JUMP_DIST: f32 = 215.0
 
 priv fn abs_f(v: f32) -> f32 {
     if v < 0.0 { -v } else { v }
 }
 
-// Returns true if there is an active platform directly supporting (x, y).
-pub fn platform_under(s: GameState, x: f32, y: f32) -> bool {
+// Returns the index of the active platform directly supporting (x, y), or -1 if none.
+pub fn find_supporting_platform(s: GameState, x: f32, y: f32) -> i32 {
     for i in 0..s.platform_count.to_u64() {
         let p = s.platforms[i]
         if p.w > 0.0 && x >= p.x + 2.0 && x <= p.x + p.w - 2.0 {
             if abs_f(p.y - y) <= 10.0 {
-                return true
+                return i.to_i32()
             }
         }
     }
-    false
+    -1
 }
 
-// Scans forward for a jumpable landing platform across a gap.
-pub fn can_jump_gap(s: GameState, x: f32, y: f32, dir: f32) -> bool {
+// Returns true if there is an active platform directly supporting (x, y).
+pub fn platform_under(s: GameState, x: f32, y: f32) -> bool {
+    find_supporting_platform(s, x, y) >= 0
+}
+
+// Scans forward within max_dist for a reachable landing platform across a gap.
+pub fn can_jump_gap_within(s: GameState, x: f32, y: f32, dir: f32, max_dist: f32) -> bool {
     let ahead_x = x + dir * 24.0
     if platform_under(s, ahead_x, y) {
         return false
@@ -34,12 +43,43 @@ pub fn can_jump_gap(s: GameState, x: f32, y: f32, dir: f32) -> bool {
         if p.w > 0.0 {
             let probe_x: f32 = if dir > 0.0 { p.x + 12.0 } else { p.x + p.w - 12.0 }
             let delta_x = (probe_x - x) * dir
-            if delta_x >= 32.0 && delta_x <= 185.0 && abs_f(p.y - y) <= 72.0 {
+            if delta_x >= 32.0 && delta_x <= max_dist && abs_f(p.y - y) <= 72.0 {
                 return true
             }
         }
     }
     false
+}
+
+pub fn can_jump_gap(s: GameState, x: f32, y: f32, dir: f32) -> bool {
+    can_jump_gap_within(s, x, y, dir, ENEMY_MAX_JUMP_DIST)
+}
+
+// Applies deadzone + turn cooldown + grounded guard so enemies never oscillate while dropping.
+priv fn try_turn_toward(mut s: GameState, i: u64, dx: f32) {
+    if s.enemies[i].on_ground == 0 {
+        return
+    }
+    if abs_f(dx) < ENEMY_DEADZONE_X {
+        return
+    }
+    let desired: i32 = if dx >= 0.0 { 1 } else { -1 }
+    if desired != s.enemies[i].facing && s.enemies[i].turn_cd <= 0.0 {
+        s.enemies[i].facing = desired
+        s.enemies[i].turn_cd = ENEMY_TURN_COOLDOWN
+    }
+}
+
+priv fn enter_seek_drop_edge(mut s: GameState, i: u64, sup_idx: i32) {
+    let p = s.platforms[sup_idx.to_u64()]
+    let dist_left = abs_f(s.enemies[i].x - p.x)
+    let dist_right = abs_f((p.x + p.w) - s.enemies[i].x)
+    let dir: i32 = if dist_left <= dist_right { -1 } else { 1 }
+    s.enemies[i].ai_state = AI_SEEK_DROP_EDGE
+    s.enemies[i].drop_dir = dir
+    s.enemies[i].facing = dir
+    s.enemies[i].turn_cd = ENEMY_TURN_COOLDOWN
+    s.enemies[i].state_timer = 2.4
 }
 
 // Returns true if David is vertically above (within ~1.5x enemy height) and reachable.
@@ -60,6 +100,9 @@ pub fn should_jump_up(s: GameState, i: u64) -> bool {
 pub fn step_enemy_physics(mut s: GameState, i: u64, dt: f32) {
     if s.enemies[i].jump_cd > 0.0 {
         s.enemies[i].jump_cd = std.f32.max(0.0, s.enemies[i].jump_cd - dt)
+    }
+    if s.enemies[i].turn_cd > 0.0 {
+        s.enemies[i].turn_cd = std.f32.max(0.0, s.enemies[i].turn_cd - dt)
     }
 
     let prev_y = s.enemies[i].y
@@ -98,6 +141,21 @@ pub fn step_enemy_physics(mut s: GameState, i: u64, dt: f32) {
     }
 }
 
+priv fn update_seek_drop_edge(mut s: GameState, i: u64, dt: f32, pursue_spd: f32) -> u32 {
+    let dir = if s.enemies[i].drop_dir == 0 { s.enemies[i].facing } else { s.enemies[i].drop_dir }
+    s.enemies[i].facing = dir
+    s.enemies[i].vx = dir.to_f32() * pursue_spd
+    s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+    step_enemy_physics(mut s, i, dt)
+
+    // Exit drop-edge state once airborne off the ledge, back near player's Y, or timed out
+    if s.enemies[i].on_ground == 0 || s.enemies[i].y >= s.player.y - 20.0 || s.enemies[i].state_timer <= 0.0 {
+        s.enemies[i].ai_state = AI_PATROL
+        s.enemies[i].drop_dir = 0
+    }
+    0
+}
+
 priv fn update_archer(mut s: GameState, i: u64, dt: f32) -> u32 {
     let dx = s.player.x - s.enemies[i].x
     let dy = s.player.y - s.enemies[i].y
@@ -118,7 +176,7 @@ priv fn update_archer(mut s: GameState, i: u64, dt: f32) -> u32 {
     }
 
     if state == AI_TELEGRAPH {
-        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+        try_turn_toward(mut s, i, dx)
         s.enemies[i].vx = 0.0
         s.enemies[i].state_timer = s.enemies[i].state_timer - dt
         step_enemy_physics(mut s, i, dt)
@@ -152,13 +210,17 @@ priv fn update_archer(mut s: GameState, i: u64, dt: f32) -> u32 {
         return 0
     }
 
-    // Agile archer repositions or hops away slightly if David closes in
+    // Agile archer hops back safely only if there is ground behind
     if adx < 120.0 && ady < 68.0 && s.enemies[i].on_ground == 1 && s.enemies[i].jump_cd <= 0.0 {
         let retreat: f32 = if dx >= 0.0 { -1.0 } else { 1.0 }
-        s.enemies[i].vx = retreat * 150.0
-        s.enemies[i].vy = -340.0
-        s.enemies[i].on_ground = 0
-        s.enemies[i].jump_cd = 1.4
+        if platform_under(s, s.enemies[i].x + retreat * 36.0, s.enemies[i].y) {
+            s.enemies[i].vx = retreat * 150.0
+            s.enemies[i].vy = -340.0
+            s.enemies[i].on_ground = 0
+            s.enemies[i].jump_cd = 1.4
+        } else {
+            s.enemies[i].vx = 0.0
+        }
     } else if s.enemies[i].on_ground == 1 {
         s.enemies[i].vx = 0.0
     }
@@ -166,7 +228,7 @@ priv fn update_archer(mut s: GameState, i: u64, dt: f32) -> u32 {
     step_enemy_physics(mut s, i, dt)
 
     if adx < 520.0 && ady < 230.0 {
-        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+        try_turn_toward(mut s, i, dx)
         s.enemies[i].ai_state = AI_TELEGRAPH
         s.enemies[i].state_timer = 0.44
         s.enemies[i].vx = 0.0
@@ -189,6 +251,10 @@ priv fn update_beast(mut s: GameState, i: u64, dt: f32, is_lion: bool) -> u32 {
     let reach_x: f32 = if is_lion { 68.0 } else { 78.0 }
     let reach_y: f32 = if is_lion { 58.0 } else { 68.0 }
 
+    if state == AI_SEEK_DROP_EDGE {
+        return update_seek_drop_edge(mut s, i, dt, speed)
+    }
+
     if state == AI_STAGGER {
         s.enemies[i].state_timer = s.enemies[i].state_timer - dt
         s.enemies[i].vx = s.enemies[i].vx * std.f32.max(0.0, 1.0 - 6.5 * dt)
@@ -202,7 +268,7 @@ priv fn update_beast(mut s: GameState, i: u64, dt: f32, is_lion: bool) -> u32 {
 
     if state == AI_TELEGRAPH {
         s.enemies[i].vx = 0.0
-        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+        try_turn_toward(mut s, i, dx)
         s.enemies[i].state_timer = s.enemies[i].state_timer - dt
         step_enemy_physics(mut s, i, dt)
         if s.enemies[i].state_timer <= 0.0 {
@@ -232,7 +298,6 @@ priv fn update_beast(mut s: GameState, i: u64, dt: f32, is_lion: bool) -> u32 {
             events = events | apply_player_damage(mut s, dmg, s.enemies[i].x)
         }
         if (was_air && s.enemies[i].on_ground == 1) || s.enemies[i].state_timer <= 0.0 {
-            // Bear creates a short ground tremor shockwave when landing
             if !is_lion && s.enemies[i].on_ground == 1 {
                 let dir = s.enemies[i].facing.to_f32()
                 let _ = spawn_projectile(
@@ -280,33 +345,58 @@ priv fn update_beast(mut s: GameState, i: u64, dt: f32, is_lion: bool) -> u32 {
         return 0
     }
 
-    // Patrol & smart leaping pursuit
+    // Bug 1 Fix: drop cleanly off suspended platform if David is below
+    if s.enemies[i].on_ground == 1 && s.enemies[i].y < GROUND_Y - 12.0 && s.player.y > s.enemies[i].y + 40.0 {
+        let sup = find_supporting_platform(s, s.enemies[i].x, s.enemies[i].y)
+        if sup >= 0 {
+            enter_seek_drop_edge(mut s, i, sup)
+            return update_seek_drop_edge(mut s, i, dt, speed)
+        }
+    }
+
+    // Patrol & smart leaping pursuit with Bug 2 look-ahead sensor
     if adx < aggro && ady < 200.0 {
-        let dir: f32 = if dx >= 0.0 { 1.0 } else { -1.0 }
-        s.enemies[i].facing = if dir > 0.0 { 1 } else { -1 }
+        try_turn_toward(mut s, i, dx)
+        let dir = s.enemies[i].facing.to_f32()
+        let look_ahead_x = s.enemies[i].x + dir * (enemy_half_w(s.enemies[i].kind) * 2.0 * 0.7)
         if adx < (if is_lion { 195.0 } else { 150.0 }) && ady < 110.0 {
             s.enemies[i].ai_state = AI_TELEGRAPH
             s.enemies[i].state_timer = if is_lion { 0.40 } else { 0.45 }
             s.enemies[i].vx = 0.0
+        } else if should_jump_up(s, i) {
+            s.enemies[i].vy = if is_lion { LION_JUMP_UP_VY } else { BEAR_JUMP_UP_VY }
+            s.enemies[i].vx = dir * speed
+            s.enemies[i].on_ground = 0
+            s.enemies[i].jump_cd = 0.80
+        } else if s.enemies[i].on_ground == 1 && !platform_under(s, look_ahead_x, s.enemies[i].y) {
+            if s.enemies[i].jump_cd <= 0.0 && can_jump_gap_within(s, s.enemies[i].x, s.enemies[i].y, dir, BEAST_MAX_JUMP_DIST) {
+                s.enemies[i].vy = ENEMY_JUMP_GAP_VY
+                s.enemies[i].vx = dir * (speed * 1.15)
+                s.enemies[i].on_ground = 0
+                s.enemies[i].jump_cd = 0.85
+            } else {
+                // Abyss too wide -> brake and turn around
+                s.enemies[i].vx = 0.0
+                s.enemies[i].facing = -s.enemies[i].facing
+                s.enemies[i].turn_cd = ENEMY_TURN_COOLDOWN
+            }
         } else {
             s.enemies[i].vx = dir * speed
-            if should_jump_up(s, i) {
-                s.enemies[i].vy = if is_lion { LION_JUMP_UP_VY } else { BEAR_JUMP_UP_VY }
-                s.enemies[i].on_ground = 0
-                s.enemies[i].jump_cd = 0.80
-            } else if s.enemies[i].on_ground == 1 && s.enemies[i].jump_cd <= 0.0 && can_jump_gap(s, s.enemies[i].x, s.enemies[i].y, dir) {
-                s.enemies[i].vy = ENEMY_JUMP_GAP_VY
-                s.enemies[i].on_ground = 0
-                s.enemies[i].jump_cd = 0.72
-            }
         }
     } else {
         let dir = s.enemies[i].facing.to_f32()
-        s.enemies[i].vx = dir * (speed * 0.45)
-        if s.enemies[i].x <= s.enemies[i].patrol_min {
-            s.enemies[i].facing = 1
-        } else if s.enemies[i].x >= s.enemies[i].patrol_max {
-            s.enemies[i].facing = -1
+        let look_ahead_x = s.enemies[i].x + dir * (enemy_half_w(s.enemies[i].kind) * 2.0 * 0.7)
+        if s.enemies[i].on_ground == 1 && !platform_under(s, look_ahead_x, s.enemies[i].y) {
+            s.enemies[i].facing = -s.enemies[i].facing
+            s.enemies[i].turn_cd = ENEMY_TURN_COOLDOWN
+            s.enemies[i].vx = 0.0
+        } else {
+            s.enemies[i].vx = dir * (speed * 0.45)
+            if s.enemies[i].x <= s.enemies[i].patrol_min {
+                s.enemies[i].facing = 1
+            } else if s.enemies[i].x >= s.enemies[i].patrol_max {
+                s.enemies[i].facing = -1
+            }
         }
     }
     step_enemy_physics(mut s, i, dt)
@@ -328,6 +418,10 @@ priv fn update_melee_soldier(mut s: GameState, i: u64, dt: f32) -> u32 {
     let events: u32 = 0
 
     let state = s.enemies[i].ai_state
+    if state == AI_SEEK_DROP_EDGE {
+        return update_seek_drop_edge(mut s, i, dt, pursue_spd)
+    }
+
     if state == AI_STAGGER {
         s.enemies[i].state_timer = s.enemies[i].state_timer - dt
         s.enemies[i].vx = s.enemies[i].vx * std.f32.max(0.0, 1.0 - 7.5 * dt)
@@ -342,7 +436,7 @@ priv fn update_melee_soldier(mut s: GameState, i: u64, dt: f32) -> u32 {
 
     if state == AI_TELEGRAPH {
         s.enemies[i].vx = 0.0
-        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+        try_turn_toward(mut s, i, dx)
         s.enemies[i].state_timer = s.enemies[i].state_timer - dt
         step_enemy_physics(mut s, i, dt)
         if s.enemies[i].state_timer <= 0.0 {
@@ -380,55 +474,60 @@ priv fn update_melee_soldier(mut s: GameState, i: u64, dt: f32) -> u32 {
         return 0
     }
 
-    // AI_PATROL with smart vertical pursuit & gap jumping
+    // Bug 1 Fix: on suspended platform while David is below -> walk straight to nearest edge to drop!
+    if s.enemies[i].on_ground == 1 && s.enemies[i].y < GROUND_Y - 12.0 && py > s.enemies[i].y + 40.0 {
+        let sup = find_supporting_platform(s, s.enemies[i].x, s.enemies[i].y)
+        if sup >= 0 {
+            enter_seek_drop_edge(mut s, i, sup)
+            return update_seek_drop_edge(mut s, i, dt, pursue_spd)
+        }
+    }
+
+    // AI_PATROL with deadzone, turn cooldown, vertical pursuit, and Bug 2 look-ahead jump/brake sensor
     if adx < aggro_range && ady < 165.0 {
-        let dir: f32 = if dx >= 0.0 { 1.0 } else { -1.0 }
-        s.enemies[i].facing = if dir > 0.0 { 1 } else { -1 }
+        try_turn_toward(mut s, i, dx)
+        let dir = s.enemies[i].facing.to_f32()
+        let look_ahead_x = s.enemies[i].x + dir * (enemy_half_w(s.enemies[i].kind) * 2.0 * 0.7)
 
         if adx < attack_range && ady < 48.0 {
             s.enemies[i].ai_state = AI_TELEGRAPH
             s.enemies[i].state_timer = if is_shield { 0.44 } else { 0.40 }
             s.enemies[i].vx = 0.0
-        } else {
-            // Vertical jump toward David on elevated ledge (~1.5x enemy height)
-            if should_jump_up(s, i) {
-                s.enemies[i].vy = ENEMY_JUMP_UP_VY
-                s.enemies[i].vx = dir * pursue_spd
+        } else if should_jump_up(s, i) {
+            s.enemies[i].vy = ENEMY_JUMP_UP_VY
+            s.enemies[i].vx = dir * pursue_spd
+            s.enemies[i].on_ground = 0
+            s.enemies[i].jump_cd = 0.85
+        } else if s.enemies[i].on_ground == 1 && !platform_under(s, look_ahead_x, s.enemies[i].y) {
+            if s.enemies[i].jump_cd <= 0.0 && can_jump_gap_within(s, s.enemies[i].x, s.enemies[i].y, dir, ENEMY_MAX_JUMP_DIST) {
+                s.enemies[i].vy = ENEMY_JUMP_GAP_VY
+                s.enemies[i].vx = dir * (pursue_spd * 1.18)
                 s.enemies[i].on_ground = 0
                 s.enemies[i].jump_cd = 0.85
-            } else if s.enemies[i].on_ground == 1 && s.enemies[i].jump_cd <= 0.0 && can_jump_gap(s, s.enemies[i].x, s.enemies[i].y, dir) {
-                // Gap jump instead of stalling at edge
-                s.enemies[i].vy = ENEMY_JUMP_GAP_VY
-                s.enemies[i].vx = dir * (pursue_spd * 1.15)
-                s.enemies[i].on_ground = 0
-                s.enemies[i].jump_cd = 0.75
             } else {
-                // Avoid walking blindly off a cliff with no landing
-                let ahead_ok = platform_under(s, s.enemies[i].x + dir * 24.0, s.enemies[i].y)
-                if s.enemies[i].on_ground == 1 && !ahead_ok {
-                    s.enemies[i].vx = 0.0
-                } else {
-                    s.enemies[i].vx = dir * pursue_spd
-                }
+                // Gap too wide: brake & turn around cleanly at ledge
+                s.enemies[i].vx = 0.0
+                s.enemies[i].facing = -s.enemies[i].facing
+                s.enemies[i].turn_cd = ENEMY_TURN_COOLDOWN
             }
+        } else {
+            s.enemies[i].vx = dir * pursue_spd
         }
     } else {
         let dir = s.enemies[i].facing.to_f32()
-        let next_x = s.enemies[i].x + dir * patrol_spd * dt
-        if next_x <= s.enemies[i].patrol_min {
+        let look_ahead_x = s.enemies[i].x + dir * (enemy_half_w(s.enemies[i].kind) * 2.0 * 0.7)
+        if s.enemies[i].on_ground == 1 && !platform_under(s, look_ahead_x, s.enemies[i].y) {
+            s.enemies[i].facing = -s.enemies[i].facing
+            s.enemies[i].turn_cd = ENEMY_TURN_COOLDOWN
+            s.enemies[i].vx = 0.0
+        } else if s.enemies[i].x + dir * patrol_spd * dt <= s.enemies[i].patrol_min {
             s.enemies[i].facing = 1
             s.enemies[i].vx = patrol_spd
-        } else if next_x >= s.enemies[i].patrol_max {
+        } else if s.enemies[i].x + dir * patrol_spd * dt >= s.enemies[i].patrol_max {
             s.enemies[i].facing = -1
             s.enemies[i].vx = -patrol_spd
         } else {
-            let ahead_ok = platform_under(s, s.enemies[i].x + dir * 20.0, s.enemies[i].y)
-            if s.enemies[i].on_ground == 1 && !ahead_ok {
-                s.enemies[i].facing = -s.enemies[i].facing
-                s.enemies[i].vx = s.enemies[i].facing.to_f32() * patrol_spd
-            } else {
-                s.enemies[i].vx = dir * patrol_spd
-            }
+            s.enemies[i].vx = dir * patrol_spd
         }
     }
     step_enemy_physics(mut s, i, dt)

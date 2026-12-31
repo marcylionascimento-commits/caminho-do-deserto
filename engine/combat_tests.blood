@@ -137,6 +137,8 @@ test "shield enemy blocks frontal quick strike but breaks on special or rear hit
         did_hit: 0
         jump_cd: 0.0
         boss_phase: 0
+        turn_cd: 0.0
+        drop_dir: 0
     }
     s.enemy_count = 1
     s.total_enemies = 1
@@ -156,13 +158,13 @@ test "shield enemy blocks frontal quick strike but breaks on special or rear hit
     assert s.hitstop_timer > 0.0
 }
 
-test "GameState matches 4272-byte flat ABI contract" {
+test "GameState matches 4448-byte flat ABI contract" {
     assert std.mem.size_of<Platform>() == 20
     assert std.mem.size_of<Hazard>() == 20
     assert std.mem.size_of<Altar>() == 24
     assert std.mem.size_of<WaterPickup>() == 20
-    assert std.mem.size_of<Enemy>() == 72
+    assert std.mem.size_of<Enemy>() == 80
     assert std.mem.size_of<Shockwave>() == 40
     assert std.mem.size_of<Player>() == 144
-    assert std.mem.size_of<GameState>() == 4272
+    assert std.mem.size_of<GameState>() == 4448
 }

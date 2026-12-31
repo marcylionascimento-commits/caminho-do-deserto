@@ -98,3 +98,52 @@ test "bear and lion mini-bosses exist in stage 1 acts 2 and 3 and leap toward Da
     }
     assert saw_leap
 }
+
+test "bug1 fix: enemy on elevated platform enters AI_SEEK_DROP_EDGE without oscillating and drops to David" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.stage_id = STAGE_BETHLEHEM
+    add_platform(mut s, 0.0, GROUND_Y, 900.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 260.0, 320.0, 200.0, 26.0, PLAT_LEDGE)
+    add_enemy(mut s, ENEMY_LANCER, 360.0, 320.0, 260.0, 460.0)
+    // Place David directly below the enemy on the ground
+    s.player.x = 360.0
+    s.player.y = GROUND_Y
+
+    let _ = update_enemies(mut s, 1.0 / 60.0)
+    assert s.enemies[0].ai_state == AI_SEEK_DROP_EDGE
+    let chosen_dir = s.enemies[0].drop_dir
+    assert chosen_dir != 0
+
+    let flips: u32 = 0
+    let prev_facing = s.enemies[0].facing
+    for _ in 0..90 {
+        let _ = update_enemies(mut s, 1.0 / 60.0)
+        if s.enemies[0].facing != prev_facing && s.enemies[0].y < GROUND_Y - 10.0 {
+            flips = flips + 1
+            prev_facing = s.enemies[0].facing
+        }
+    }
+    assert flips == 0
+    assert s.enemies[0].y >= GROUND_Y - 2.0
+}
+
+test "bug2 fix: enemy brakes and turns around at an unjumpable wide abyss instead of falling" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.stage_id = STAGE_BETHLEHEM
+    // Wide 360px abyss between 400 and 760 (exceeds ENEMY_MAX_JUMP_DIST = 175)
+    add_platform(mut s, 0.0, GROUND_Y, 400.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 760.0, GROUND_Y, 400.0, 180.0, PLAT_GROUND)
+    add_enemy(mut s, ENEMY_LANCER, 355.0, GROUND_Y, 50.0, 900.0)
+    s.enemies[0].facing = 1
+    s.player.x = 850.0
+    s.player.y = GROUND_Y
+
+    for _ in 0..35 {
+        let _ = update_enemies(mut s, 1.0 / 60.0)
+    }
+    assert s.enemies[0].active == 1
+    assert s.enemies[0].y == GROUND_Y
+    assert s.enemies[0].x <= 400.0
+}
