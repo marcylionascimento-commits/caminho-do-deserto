@@ -9,6 +9,7 @@ pub const PHASE_VICTORY: u32 = 2
 pub const STAGE_BETHLEHEM: u32 = 1
 pub const STAGE_CAMEL: u32 = 2
 pub const STAGE_VALLEY: u32 = 3
+pub const STAGE_SANDBOX: u32 = 4
 pub const STAGE_DESERT: u32 = 1
 pub const STAGE_CITY: u32 = 2
 
@@ -113,6 +114,7 @@ pub const VIEW_WIDTH: f32 = 960.0
 pub const LEVEL_WIDTH: f32 = 8800.0
 pub const CITY_LEVEL_WIDTH: f32 = 14400.0
 pub const VALLEY_LEVEL_WIDTH: f32 = 9200.0
+pub const SANDBOX_LEVEL_WIDTH: f32 = 2400.0
 pub const GROUND_Y: f32 = 440.0
 pub const PIT_Y: f32 = 600.0
 pub const START_X: f32 = 120.0
@@ -515,6 +517,8 @@ pub fn active_level_width(s: GameState) -> f32 {
         CITY_LEVEL_WIDTH
     } else if s.stage_id == STAGE_VALLEY {
         VALLEY_LEVEL_WIDTH
+    } else if s.stage_id == STAGE_SANDBOX {
+        SANDBOX_LEVEL_WIDTH
     } else {
         LEVEL_WIDTH
     }

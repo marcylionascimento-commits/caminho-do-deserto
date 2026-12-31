@@ -1,0 +1,39 @@
+namespace deserto
+
+// Dedicated 2400px HD-2D Sandbox stage for validating Kingdom-style rendering,
+// water reflections, dynamic Altar firelight, Donkey mount toggle, and both AI bugfixes.
+pub fn build_stage_sandbox(mut s: GameState) {
+    clear_world(mut s)
+    s.stage_id = STAGE_SANDBOX
+    s.goal_x = 2320.0
+    s.goal_y = GROUND_Y
+    s.oasis_x = 0.0
+    s.camel_x = 240.0
+
+    // Ground 1 (0..1180), short jumpable ravine (118px), Ground 2 (1298..2100), wide unjumpable drop (2100..2400)
+    add_platform(mut s, 0.0, GROUND_Y, 1180.0, 180.0, PLAT_GROUND)
+    add_platform(mut s, 1298.0, GROUND_Y, 802.0, 180.0, PLAT_GROUND)
+
+    // Two suspended limestone terraces (test AI SEEK_DROP_EDGE & vertical leaps)
+    add_platform(mut s, 280.0, 332.0, 260.0, 24.0, PLAT_LEDGE)
+    add_platform(mut s, 1520.0, 324.0, 200.0, 24.0, PLAT_LEDGE)
+
+    // Altars: Altar 0 pre-lit to showcase warm Kingdom firelight & reflections immediately
+    add_altar(mut s, 760.0, GROUND_Y)
+    s.altars[0].activated = 1
+    s.altars[0].heal_used = 1
+    s.altars[0].glow_timer = 1.6
+    // Altar 1 unlit for live single-heal activation test
+    add_altar(mut s, 1780.0, GROUND_Y)
+
+    // Pickups: Water, Smooth Stone, Armor above the ravine
+    add_water(mut s, 360.0, 294.0, 0.0)
+    add_smooth_stone(mut s, 450.0, 294.0, 1.1)
+    add_armor_pickup(mut s, 1238.0, 332.0, 2.2)
+    add_water(mut s, 1610.0, 286.0, 3.3)
+
+    // Enemies showcasing both AI bugfixes (ledge drop-edge, ravine jump/brake) & archetypes
+    add_enemy(mut s, ENEMY_LANCER, 410.0, 332.0, 295.0, 525.0)
+    add_enemy(mut s, ENEMY_SHIELD, 1090.0, GROUND_Y, 840.0, 1560.0)
+    add_enemy(mut s, ENEMY_ARCHER, 1610.0, 324.0, 1535.0, 1705.0)
+}

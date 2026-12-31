@@ -54,9 +54,99 @@ pub fn start_stage(mut s: GameState, stage: u32) {
         build_stage_city(mut s)
     } else if stage == STAGE_VALLEY {
         build_stage_valley(mut s)
+    } else if stage == STAGE_SANDBOX {
+        build_stage_sandbox(mut s)
     } else {
         build_stage_one(mut s)
     }
+}
+
+pub fn toggle_mount_sandbox(mut s: GameState) -> u32 {
+    if s.player.mounted == 1 {
+        dismount_camel(mut s)
+        0
+    } else {
+        s.player.mounted = 1
+        s.player.mount_anim = 0.35
+        EVENT_MOUNT_CAMEL
+    }
+}
+
+pub fn spawn_enemy_sandbox(mut s: GameState, kind: u32, x: f32, y: f32) -> i32 {
+    let slot: i32 = -1
+    for i in 0..MAX_ENEMIES {
+        if s.enemies[i].active == 0 {
+            slot = i.to_i32()
+            break
+        }
+    }
+    if slot < 0 {
+        // Recycle first non-Goliath active slot when pool is full
+        for i in 0..MAX_ENEMIES {
+            if s.enemies[i].kind != ENEMY_GOLIATH {
+                slot = i.to_i32()
+                break
+            }
+        }
+    }
+    if slot < 0 {
+        return -1
+    }
+
+    let idx = slot.to_u64()
+    let hp: i32 = if kind == ENEMY_GOLIATH {
+        GOLIATH_HP
+    } else if kind == ENEMY_LION {
+        LION_HP
+    } else if kind == ENEMY_BEAR {
+        BEAR_HP
+    } else if kind == ENEMY_SHIELD {
+        88
+    } else if kind == ENEMY_ARCHER {
+        42
+    } else {
+        54
+    }
+    let clamped_x = std.f32.clamp(x, 60.0, active_level_width(s) - 60.0)
+    let pmin = std.f32.max(40.0, clamped_x - 320.0)
+    let pmax = std.f32.min(active_level_width(s) - 40.0, clamped_x + 320.0)
+
+    s.enemies[idx] = Enemy {
+        active: 1
+        kind
+        x: clamped_x
+        y
+        vx: 0.0
+        vy: 0.0
+        on_ground: 1
+        facing: if clamped_x >= s.player.x { -1 } else { 1 }
+        patrol_min: pmin
+        patrol_max: pmax
+        hp
+        max_hp: hp
+        ai_state: AI_PATROL
+        state_timer: 0.0
+        hit_flash: 0.0
+        did_hit: 0
+        jump_cd: 0.0
+        boss_phase: if kind == ENEMY_GOLIATH { 1 } else { 0 }
+        turn_cd: 0.0
+        drop_dir: 0
+    }
+
+    if idx + 1 > s.enemy_count.to_u64() {
+        s.enemy_count = (idx + 1).to_u32()
+    }
+    s.total_enemies = s.total_enemies + 1
+
+    if kind == ENEMY_GOLIATH {
+        s.boss_index = slot
+        s.boss_active = 1
+        s.boss_phase = 1
+        s.arena_lock_x = 0.0
+    }
+
+    slot
 }
 
 pub fn start_game(mut s: GameState) {
@@ -126,6 +216,21 @@ pub fn game_start_stage(mut s: GameState, stage: u32) {
 @export("game_step")
 pub fn game_step(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     step_frame(mut s, dt, input_flags)
+}
+
+@export("game_toggle_mount")
+pub fn game_toggle_mount(mut s: GameState) -> u32 {
+    toggle_mount_sandbox(mut s)
+}
+
+@export("game_spawn_enemy")
+pub fn game_spawn_enemy(mut s: GameState, kind: u32, x: f32, y: f32) -> i32 {
+    spawn_enemy_sandbox(mut s, kind, x, y)
+}
+
+@export("game_cast_special")
+pub fn game_cast_special(mut s: GameState) -> u32 {
+    cast_anointing_wave(mut s)
 }
 
 test "game_state_size matches 4448-byte ABI and hitstop pauses simulation cleanly" {

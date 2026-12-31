@@ -147,3 +147,48 @@ test "bug2 fix: enemy brakes and turns around at an unjumpable wide abyss instea
     assert s.enemies[0].y == GROUND_Y
     assert s.enemies[0].x <= 400.0
 }
+
+test "sandbox stage supports toggle_mount, spawn_enemy (bear/lion/goliath), and cast_special" {
+    let s = fresh_state()
+    start_stage(mut s, STAGE_SANDBOX)
+    assert s.stage_id == STAGE_SANDBOX
+    assert active_level_width(s) == 2400.0
+    assert s.altar_count == 2
+    assert s.altars[0].activated == 1
+    assert s.altars[1].activated == 0
+    assert s.player.mounted == 0
+
+    // Toggle mount on and off manually
+    let ev_on = game_toggle_mount(mut s)
+    assert ev_on == EVENT_MOUNT_CAMEL
+    assert s.player.mounted == 1
+    let _ = step_frame(mut s, 1.0 / 60.0, INPUT_RIGHT)
+    assert s.player.vx > 0.0
+    let ev_off = game_toggle_mount(mut s)
+    assert ev_off == 0
+    assert s.player.mounted == 0
+
+    // Spawn Bear, Lion, and Goliath
+    let bi = game_spawn_enemy(mut s, ENEMY_BEAR, 560.0, GROUND_Y)
+    assert bi >= 0
+    assert s.enemies[bi.to_u64()].kind == ENEMY_BEAR
+
+    let li = game_spawn_enemy(mut s, ENEMY_LION, 680.0, GROUND_Y)
+    assert li >= 0
+    assert s.enemies[li.to_u64()].kind == ENEMY_LION
+
+    let gi = game_spawn_enemy(mut s, ENEMY_GOLIATH, 920.0, GROUND_Y)
+    assert gi >= 0
+    assert s.boss_index == gi
+    assert s.boss_active == 1
+    assert s.boss_phase == 1
+
+    // Cast Corte da Uncao wave directly
+    let prev_stamina = s.player.stamina
+    let ev_spec = game_cast_special(mut s)
+    assert ev_spec == EVENT_SPECIAL
+    assert s.player.stamina < prev_stamina
+    assert s.waves[0].active == 1
+    assert s.waves[0].kind == PROJ_ANOINTING_WAVE
+}
+
