@@ -158,6 +158,23 @@ function makeHillBandTex(seed, colorTop, colorBot) {
   }, 512, 160);
 }
 
+function makeRadialGlowTex() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0, 'rgba(255, 224, 130, 0.95)');
+  g.addColorStop(0.35, 'rgba(255, 148, 48, 0.45)');
+  g.addColorStop(0.75, 'rgba(255, 98, 28, 0.12)');
+  g.addColorStop(1, 'rgba(255, 90, 20, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class KingdomScene25D {
   constructor(canvas, debugCanvas, kingdomAtlas = null) {
     this.canvas = canvas;
@@ -366,24 +383,24 @@ export class KingdomScene25D {
         : this.atlas.env.ground;
 
       if (this.kingdom) {
-        // Front face carries the full grass-rim limestone strip cleanly without vertical squashing
+        // Front face carries the full grass-rim limestone strip cleanly; dark matte top avoids harsh specular glare
         const sideMat = new THREE.MeshStandardMaterial({
-          color: isGround ? '#3a2b20' : '#4a3829',
-          roughness: 0.94,
-          metalness: 0.04,
+          color: isGround ? '#2b1e15' : '#3a2b1f',
+          roughness: 1.0,
+          metalness: 0.0,
         });
         const frontMat = new THREE.MeshStandardMaterial({
           map: mapTex,
-          roughness: 0.88,
-          metalness: 0.06,
+          roughness: 0.92,
+          metalness: 0.02,
           emissive: new THREE.Color('#21151a'),
-          emissiveIntensity: 0.28,
+          emissiveIntensity: 0.24,
           alphaTest: 0.45,
         });
         const geo = new THREE.BoxGeometry(w, h, isGround ? 1.2 : 0.72);
         const mats = [sideMat, sideMat, sideMat, sideMat, frontMat, sideMat];
         const mesh = new THREE.Mesh(geo, mats);
-        mesh.position.set(top.x, top.y - h * 0.5 + (isGround ? 0.16 : 0.04), 0);
+        mesh.position.set(top.x, top.y - h * 0.5 + (isGround ? 0.14 : 0.02), 0);
         this.scene.add(mesh);
         this.levelMeshes.push(mesh);
       } else {
@@ -519,16 +536,17 @@ export class KingdomScene25D {
       this.scene.add(mesh);
       this.levelMeshes.push(mesh);
 
-      // Subtle glowing fire core plane for selective UnrealBloomPass
+      // Soft radial glowing fire aura (zero rectangular edges)
+      if (!this.radialGlowTex) this.radialGlowTex = makeRadialGlowTex();
       const glowMat = new THREE.MeshBasicMaterial({
-        color: '#ffb64c',
+        map: this.radialGlowTex,
         transparent: true,
-        opacity: a.activated ? 0.28 : 0.0,
+        opacity: a.activated ? 0.72 : 0.0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const glowMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.25), glowMat);
-      glowMesh.position.set(wp.x, wp.y + 1.95, -0.25);
+      const glowMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), glowMat);
+      glowMesh.position.set(wp.x, wp.y + 1.98, -0.25);
       glowMesh.renderOrder = 6;
       this.scene.add(glowMesh);
       this.levelMeshes.push(glowMesh);
@@ -908,8 +926,8 @@ export class KingdomScene25D {
         a.mat.map = lit ? litTex : this.kingdom.props.altar_unlit;
         a.mat.emissiveMap = lit ? litTex : null;
         a.mat.emissive.set(lit ? '#ffac42' : '#261a1e');
-        a.mat.emissiveIntensity = lit ? (0.78 + Math.sin(time * 11 + a.index) * 0.14) : 0.22;
-        if (a.glowMat) a.glowMat.opacity = lit ? (0.24 + Math.sin(time * 9 + a.index) * 0.08) : 0.0;
+        a.mat.emissiveIntensity = lit ? (0.48 + Math.sin(time * 11 + a.index) * 0.1) : 0.2;
+        if (a.glowMat) a.glowMat.opacity = lit ? (0.34 + Math.sin(time * 9 + a.index) * 0.08) : 0.0;
       } else {
         a.mat.map = lit ? this.atlas.env.altarLit[altarFrame] : this.atlas.env.altarUnlit;
       }

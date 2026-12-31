@@ -80,16 +80,16 @@ export class LightingAndBloom {
           Math.sin(time * 9.3 + i * 2.1) * 0.14 +
           Math.sin(time * 17.7 + i * 0.9) * 0.08 +
           Math.cos(time * 4.7 + i) * 0.06;
-        l.position.set(info.x, info.y + 1.45, 1.15);
-        l.intensity = Math.max(2.2, 4.4 + flicker * 3.8);
+        l.position.set(info.x, info.y + 1.85, 1.35);
+        l.intensity = Math.max(1.4, 2.55 + flicker * 2.1);
       } else {
         l.intensity = 0;
       }
     }
 
     if (activeWavePos) {
-      this.specialLight.position.set(activeWavePos.x, activeWavePos.y + 0.25, 1.2);
-      this.specialLight.intensity = 4.6;
+      this.specialLight.position.set(activeWavePos.x, activeWavePos.y + 0.55, 1.5);
+      this.specialLight.intensity = 2.6;
     } else {
       this.specialLight.intensity = 0;
     }

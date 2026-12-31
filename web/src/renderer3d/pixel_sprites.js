@@ -455,25 +455,67 @@ function drawPickup(kind) {
 }
 
 function drawProjectile(kind) {
-  const { c, ctx } = makeCanvas(32, 32);
+  const { c, ctx } = makeCanvas(96, 96);
   if (kind === 'wave') {
-    // Radiant golden crescent (Corte da Uncao — blooms strongly!)
-    px(ctx, 12, 2, 12, 28, '#ffbf3f');
-    px(ctx, 16, 4, 10, 24, '#ffe88a');
-    px(ctx, 20, 6, 6, 20, '#ffffff');
-    px(ctx, 6, 6, 6, 20, 'rgba(255,190,70,0.45)');
+    // Smooth radiant golden crescent arc (Corte da Uncao — zero rectangular edges!)
+    ctx.save();
+    ctx.translate(48, 48);
+    const grad = ctx.createRadialGradient(-4, 0, 12, 0, 0, 44);
+    grad.addColorStop(0, 'rgba(255,215,90,0)');
+    grad.addColorStop(0.45, 'rgba(255,195,65,0.55)');
+    grad.addColorStop(0.75, 'rgba(255,235,140,0.92)');
+    grad.addColorStop(1, 'rgba(255,200,60,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(-6, 0, 42, -Math.PI * 0.44, Math.PI * 0.44, false);
+    ctx.arc(-20, 0, 36, Math.PI * 0.40, -Math.PI * 0.40, true);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp bright white-gold inner leading edge
+    ctx.strokeStyle = 'rgba(255,250,210,0.95)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(-8, 0, 36, -Math.PI * 0.36, Math.PI * 0.36, false);
+    ctx.stroke();
+    ctx.restore();
   } else if (kind === 'stone' || kind === 'anointed') {
-    const col = kind === 'anointed' ? '#ffe88a' : '#cfd9de';
-    px(ctx, 11, 11, 10, 10, col);
-    px(ctx, 13, 13, 6, 6, '#ffffff');
+    const r = kind === 'anointed' ? 32 : 20;
+    const grad = ctx.createRadialGradient(48, 48, 4, 48, 48, r);
+    if (kind === 'anointed') {
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.4, '#ffe588');
+      grad.addColorStop(1, 'rgba(255,180,50,0)');
+    } else {
+      grad.addColorStop(0, '#f4f8fa');
+      grad.addColorStop(0.65, '#8fa3b0');
+      grad.addColorStop(1, 'rgba(100,120,135,0)');
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(48, 48, r, 0, Math.PI * 2);
+    ctx.fill();
   } else if (kind === 'boss_wave') {
-    px(ctx, 2, 18, 28, 12, '#e65b28');
-    px(ctx, 6, 14, 20, 12, '#ffae42');
-    px(ctx, 10, 18, 12, 6, '#fff0b3');
+    const grad = ctx.createRadialGradient(48, 80, 4, 48, 72, 44);
+    grad.addColorStop(0, 'rgba(255,240,180,0.95)');
+    grad.addColorStop(0.45, 'rgba(255,145,45,0.72)');
+    grad.addColorStop(1, 'rgba(230,70,25,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(48, 76, 44, 24, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
   } else {
-    // Spear / Javelin / Rock
-    px(ctx, 4, 14, 24, 4, '#704b2d');
-    px(ctx, 24, 12, 6, 8, '#dce3e8');
+    // Tapered spear / javelin shaft
+    ctx.fillStyle = '#5c3c22';
+    ctx.fillRect(10, 46, 66, 4);
+    ctx.fillStyle = '#dce4ea';
+    ctx.beginPath();
+    ctx.moveTo(74, 41);
+    ctx.lineTo(92, 48);
+    ctx.lineTo(74, 55);
+    ctx.closePath();
+    ctx.fill();
   }
   return toPixelTex(c);
 }
