@@ -7,7 +7,10 @@ Package {
             "game_init",
             "game_start",
             "game_start_stage",
-            "game_step"
+            "game_step",
+            "game_toggle_mount",
+            "game_spawn_enemy",
+            "game_cast_special"
         ]
     }
 }

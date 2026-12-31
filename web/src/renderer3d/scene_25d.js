@@ -1,0 +1,720 @@
+// Layered 2.5D Three.js scene (Kingdom: Two Crowns inspired HD-2D side view).
+// Z=-28 Sunset sky + god-rays + distant colossal Goliath silhouette
+// Z=-18..-10 Judah/Bethlehem hills, distant tents, campfires & mist
+// Z=0 Playable Blood-driven limestone trail, olive trees, tall grass, Altars, entities & projectiles
+// Z=+2.8 Dark foreground reed silhouettes
+// Y<0 Real-time planar GLSL water reflection
+
+import * as THREE from 'three';
+import {
+  WORLD_SCALE,
+  GROUND_Y,
+  PLAYER_HALF_W,
+  PLAYER_H,
+  ATK_SLASH,
+  ATK_CHARGE,
+  ATK_SPECIAL_RELEASE,
+  ENEMY_LANCER,
+  ENEMY_SHIELD,
+  ENEMY_ARCHER,
+  ENEMY_GOLIATH,
+  ENEMY_BEAR,
+  ENEMY_LION,
+  AI_STATE_NAMES,
+  ENEMY_NAMES,
+  PICKUP_WATER,
+  PICKUP_ARMOR,
+  PROJ_ANOINTING_WAVE,
+  PROJ_BOSS_WAVE,
+  PROJ_ANOINTED_STONE,
+  PROJ_SMOOTH_STONE,
+  PROJ_SLING_STONE,
+  bloodToWorld,
+  enemyDims,
+} from './blood_bridge.js';
+import { PixelSpriteAtlas } from './pixel_sprites.js';
+import { WaterReflectionSystem } from './water_shader.js';
+import { LightingAndBloom } from './lighting_and_bloom.js';
+
+const SKY_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const SKY_FRAGMENT = /* glsl */ `
+  uniform float uTime;
+  varying vec2 vUv;
+  void main() {
+    vec3 zenith = vec3(0.11, 0.08, 0.19);   // deep twilight indigo
+    vec3 violet = vec3(0.30, 0.15, 0.27);   // dusk plum
+    vec3 amber  = vec3(0.84, 0.36, 0.22);   // burnt amber
+    vec3 gold   = vec3(1.00, 0.72, 0.32);   // warm horizon gold
+
+    float h = clamp(vUv.y, 0.0, 1.0);
+    vec3 col = mix(gold, amber, smoothstep(0.0, 0.22, h));
+    col = mix(col, violet, smoothstep(0.18, 0.54, h));
+    col = mix(col, zenith, smoothstep(0.48, 0.96, h));
+
+    // Low setting sun disc & soft halo
+    vec2 sunPos = vec2(0.62, 0.14);
+    vec2 d = (vUv - sunPos) * vec2(1.78, 1.0);
+    float dist = length(d);
+    col += vec3(1.0, 0.85, 0.52) * exp(-dist * 11.0) * 0.75;
+    col += vec3(1.0, 0.96, 0.82) * smoothstep(0.078, 0.068, dist) * 0.95;
+
+    // Subtle volumetric god-rays fanning upward from the sun
+    float angle = atan(d.y, d.x);
+    float ray = pow(max(0.0, sin(angle * 11.0 + uTime * 0.08)), 6.0);
+    col += vec3(1.0, 0.76, 0.40) * ray * smoothstep(0.55, 0.08, dist) * 0.14;
+
+    // Soft distant sunset cloud bands
+    float cloud = smoothstep(0.42, 0.72, sin(vUv.x * 16.0 + uTime * 0.05) * sin(vUv.y * 22.0));
+    col = mix(col, vec3(0.95, 0.52, 0.30), cloud * 0.12 * smoothstep(0.05, 0.35, h) * smoothstep(0.75, 0.35, h));
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+function makeSilhouetteTexture(drawFn, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  drawFn(ctx, w, h);
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeDistantGoliathTex() {
+  return makeSilhouetteTexture((ctx) => {
+    ctx.fillStyle = '#2b1420';
+    // Towering silhouette on the horizon watching the valley
+    ctx.fillRect(28, 12, 16, 16); // helmet
+    ctx.fillRect(22, 4, 24, 9);   // plume
+    ctx.fillRect(18, 28, 36, 46); // broad shoulders & chest
+    ctx.fillRect(22, 74, 11, 42); // leg L
+    ctx.fillRect(39, 74, 11, 42); // leg R
+    ctx.fillRect(58, 2, 4, 114);  // colossal spear shaft
+    ctx.fillRect(54, 0, 12, 12);  // spearhead
+    ctx.fillRect(6, 32, 14, 48);  // shield
+    // Tiny warm glint on forehead/eye
+    ctx.fillStyle = '#ff9852';
+    ctx.fillRect(33, 18, 3, 2);
+  }, 72, 120);
+}
+
+function makeHillBandTex(seed, colorTop, colorBot) {
+  return makeSilhouetteTexture((ctx, w, h) => {
+    ctx.fillStyle = colorBot;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let x = 0; x <= w; x += 8) {
+      const n =
+        Math.sin((x / w) * Math.PI * 2 * 2 + seed) * 26 +
+        Math.sin((x / w) * Math.PI * 2 * 5 + seed * 1.7) * 14 +
+        Math.cos((x / w) * Math.PI * 2 * 9 + seed * 0.4) * 5;
+      ctx.lineTo(x, Math.round((h * 0.48 + n) / 2) * 2);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft rim highlight strip
+    ctx.strokeStyle = colorTop;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }, 512, 160);
+}
+
+export class KingdomScene25D {
+  constructor(canvas, debugCanvas) {
+    this.canvas = canvas;
+    this.debugCanvas = debugCanvas;
+    this.debugCtx = debugCanvas ? debugCanvas.getContext('2d') : null;
+    this.width = canvas.clientWidth || 1280;
+    this.height = canvas.clientHeight || 720;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: false,
+      powerPreference: 'high-performance',
+      alpha: false,
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(this.width, this.height, false);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#231320');
+
+    // Side-scrolling perspective camera for real 2.5D parallax depth
+    this.camera = new THREE.PerspectiveCamera(42, this.width / this.height, 0.5, 120);
+    this.camera.position.set(10, 2.8, 13.8);
+    this.camera.lookAt(10, 1.5, 0);
+
+    this.atlas = new PixelSpriteAtlas();
+    this.lighting = new LightingAndBloom(this.renderer, this.scene, this.camera, this.width, this.height);
+    this.water = new WaterReflectionSystem(this.renderer, this.scene, this.camera, this.width, this.height);
+
+    this.foregroundReeds = [];
+    this.levelMeshes = [];
+    this.altarSprites = [];
+    this.pickupSprites = [];
+    this.enemySprites = [];
+    this.waveSprites = [];
+    this.emberPoints = null;
+    this.emberMeta = [];
+    this.builtLevelKey = '';
+    this.screenShake = 0;
+
+    this._buildSkyAndParallax();
+    this._buildPlayer();
+    this._buildEmbers();
+    this._projVec = new THREE.Vector3();
+  }
+
+  _buildSkyAndParallax() {
+    // Sunset Sky Shader Plane (Z = -28)
+    this.skyMat = new THREE.ShaderMaterial({
+      vertexShader: SKY_VERTEX,
+      fragmentShader: SKY_FRAGMENT,
+      uniforms: { uTime: { value: 0 } },
+      depthWrite: false,
+    });
+    this.skyMesh = new THREE.Mesh(new THREE.PlaneGeometry(110, 44), this.skyMat);
+    this.skyMesh.position.set(20, 9.5, -28);
+    this.scene.add(this.skyMesh);
+
+    // Colossal distant Goliath silhouette watching from the ridge (Z = -24)
+    const goliathSil = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: makeDistantGoliathTex(), transparent: true, opacity: 0.55, fog: true })
+    );
+    goliathSil.scale.set(9.5, 15.8, 1);
+    goliathSil.position.set(29, 6.2, -24);
+    this.scene.add(goliathSil);
+    this.distantGoliath = goliathSil;
+
+    // Far Judah hills (Z = -18)
+    const farTex = makeHillBandTex(0.5, '#9d5940', '#3d2130');
+    this.farHills = [];
+    for (let i = -1; i <= 2; i += 1) {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(38, 11.5),
+        new THREE.MeshBasicMaterial({ map: farTex, transparent: true, depthWrite: false })
+      );
+      m.position.set(i * 38, 3.8, -18);
+      this.scene.add(m);
+      this.farHills.push(m);
+    }
+
+    // Mid Bethlehem ridge (Z = -11) + distant camp tents
+    const midTex = makeHillBandTex(2.2, '#8b573b', '#261822');
+    this.midHills = [];
+    for (let i = -1; i <= 2; i += 1) {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(32, 8.2),
+        new THREE.MeshBasicMaterial({ map: midTex, transparent: true, depthWrite: false })
+      );
+      m.position.set(i * 32, 2.3, -11);
+      this.scene.add(m);
+      this.midHills.push(m);
+    }
+
+    // Foreground dark reed silhouettes along the river edge (Z = +2.8, hidden from reflection pass)
+    const reedMat = new THREE.MeshBasicMaterial({
+      map: this.atlas.env.reed,
+      transparent: true,
+      alphaTest: 0.25,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 24; i += 1) {
+      const rm = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.9), reedMat);
+      rm.position.set(i * 2.4 - 4, -0.55, 2.8 + (i % 3) * 0.25);
+      rm.renderOrder = 30;
+      this.scene.add(rm);
+      this.foregroundReeds.push(rm);
+    }
+  }
+
+  _buildPlayer() {
+    this.playerMat = new THREE.MeshBasicMaterial({
+      map: this.atlas.david.idle[0],
+      transparent: true,
+      alphaTest: 0.12,
+      side: THREE.DoubleSide,
+    });
+    const geo = new THREE.PlaneGeometry(1.5, 1.8);
+    // Anchor bottom-center at feet (0, 0)
+    geo.translate(0, 0.9, 0);
+    this.playerMesh = new THREE.Mesh(geo, this.playerMat);
+    this.playerMesh.position.set(2.5, 0, 0);
+    this.playerMesh.renderOrder = 10;
+    this.scene.add(this.playerMesh);
+  }
+
+  _buildEmbers() {
+    const count = 48;
+    const positions = new Float32Array(count * 3);
+    this.emberMeta = [];
+    for (let i = 0; i < count; i += 1) {
+      const x = Math.random() * 50;
+      const y = 0.2 + Math.random() * 5.2;
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 1.6;
+      this.emberMeta.push({
+        baseX: x,
+        vy: 0.35 + Math.random() * 0.65,
+        phase: Math.random() * Math.PI * 2,
+        isAltar: i < 20,
+      });
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: '#ffcf6b',
+      size: 0.14,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.emberPoints = new THREE.Points(geo, mat);
+    this.emberPoints.renderOrder = 15;
+    this.scene.add(this.emberPoints);
+  }
+
+  _clearLevelMeshes() {
+    for (const m of this.levelMeshes) {
+      this.scene.remove(m);
+      if (m.geometry) m.geometry.dispose();
+    }
+    this.levelMeshes.length = 0;
+    this.altarSprites.length = 0;
+    this.pickupSprites.length = 0;
+  }
+
+  _syncLevelGeometry(snapshot) {
+    const key = `${snapshot.stageId}:${snapshot.platformCount}:${snapshot.altarCount}`;
+    if (key === this.builtLevelKey) return;
+    this.builtLevelKey = key;
+    this._clearLevelMeshes();
+
+    // Playable ground & suspended platforms
+    for (let i = 0; i < snapshot.platforms.length; i += 1) {
+      const p = snapshot.platforms[i];
+      if (p.w <= 0) continue;
+      const w = p.w * WORLD_SCALE;
+      const h = p.kind === 0 ? 1.05 : Math.max(0.45, p.h * WORLD_SCALE);
+      const top = bloodToWorld(p.x + p.w * 0.5, p.y);
+      const mat = new THREE.MeshStandardMaterial({
+        map: this.atlas.env.ground,
+        roughness: 0.92,
+        metalness: 0.04,
+      });
+      const geo = new THREE.BoxGeometry(w, h, p.kind === 0 ? 2.4 : 1.5);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(top.x, top.y - h * 0.5, 0);
+      this.scene.add(mesh);
+      this.levelMeshes.push(mesh);
+
+      // Olive trees & tall grass dressing on main ground
+      if (p.kind === 0) {
+        for (let tx = p.x + 90; tx < p.x + p.w - 90; tx += 280) {
+          const wp = bloodToWorld(tx, p.y);
+          const tMat = new THREE.MeshStandardMaterial({
+            map: this.atlas.env.oliveTree,
+            transparent: true,
+            alphaTest: 0.2,
+            roughness: 0.95,
+          });
+          const tGeo = new THREE.PlaneGeometry(3.8, 4.7);
+          tGeo.translate(0, 2.35, 0);
+          const tree = new THREE.Mesh(tGeo, tMat);
+          tree.position.set(wp.x, wp.y, -1.2 - ((tx / 280) % 2) * 0.45);
+          this.scene.add(tree);
+          this.levelMeshes.push(tree);
+        }
+        for (let gx = p.x + 30; gx < p.x + p.w - 30; gx += 62) {
+          const gp = bloodToWorld(gx, p.y);
+          const gMat = new THREE.MeshStandardMaterial({
+            map: this.atlas.env.tallGrass,
+            transparent: true,
+            alphaTest: 0.2,
+            side: THREE.DoubleSide,
+          });
+          const gGeo = new THREE.PlaneGeometry(1.0, 0.72);
+          gGeo.translate(0, 0.34, 0);
+          const grass = new THREE.Mesh(gGeo, gMat);
+          grass.position.set(gp.x, gp.y, 0.35);
+          this.scene.add(grass);
+          this.levelMeshes.push(grass);
+        }
+      }
+    }
+
+    // Camp tents near both ends of the trail
+    const tentSpots = [
+      { x: 180, phil: false },
+      { x: 1960, phil: true },
+    ];
+    for (const ts of tentSpots) {
+      const wp = bloodToWorld(ts.x, GROUND_Y);
+      const tMat = new THREE.MeshStandardMaterial({
+        map: ts.phil ? this.atlas.env.tentPhilistine : this.atlas.env.tentIsrael,
+        transparent: true,
+        alphaTest: 0.2,
+      });
+      const tGeo = new THREE.PlaneGeometry(3.2, 2.2);
+      tGeo.translate(0, 1.1, 0);
+      const mesh = new THREE.Mesh(tGeo, tMat);
+      mesh.position.set(wp.x, wp.y, -1.35);
+      this.scene.add(mesh);
+      this.levelMeshes.push(mesh);
+    }
+
+    // Stone Altars (emissive boost when lit for selective Bloom)
+    for (let i = 0; i < snapshot.altars.length; i += 1) {
+      const a = snapshot.altars[i];
+      const wp = bloodToWorld(a.x, a.y);
+      const mat = new THREE.MeshBasicMaterial({
+        map: a.activated ? this.atlas.env.altarLit[0] : this.atlas.env.altarUnlit,
+        transparent: true,
+        alphaTest: 0.15,
+      });
+      const geo = new THREE.PlaneGeometry(1.9, 2.55);
+      geo.translate(0, 1.24, 0);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(wp.x, wp.y, -0.35);
+      mesh.renderOrder = 5;
+      this.scene.add(mesh);
+      this.levelMeshes.push(mesh);
+      this.altarSprites.push({ mesh, mat, wp, index: i });
+    }
+
+    // Pickups (Water, Smooth Stone, Bronze Armor)
+    for (let i = 0; i < snapshot.waters.length; i += 1) {
+      const w = snapshot.waters[i];
+      const wp = bloodToWorld(w.x, w.y);
+      const tex =
+        w.kind === PICKUP_ARMOR
+          ? this.atlas.pickups.armor
+          : w.kind === PICKUP_WATER
+          ? this.atlas.pickups.water
+          : this.atlas.pickups.stone;
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.15 });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.75), mat);
+      mesh.position.set(wp.x, wp.y, 0.15);
+      mesh.renderOrder = 8;
+      this.scene.add(mesh);
+      this.levelMeshes.push(mesh);
+      this.pickupSprites.push({ mesh, baseY: wp.y, index: i, bobPhase: w.bobPhase });
+    }
+  }
+
+  _syncEnemies(snapshot, time) {
+    while (this.enemySprites.length < snapshot.enemies.length) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.atlas.enemies.lancer[0],
+        transparent: true,
+        alphaTest: 0.15,
+        side: THREE.DoubleSide,
+      });
+      const geo = new THREE.PlaneGeometry(1, 1);
+      geo.translate(0, 0.5, 0);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.renderOrder = 9;
+      this.scene.add(mesh);
+      this.enemySprites.push({ mesh, mat });
+    }
+
+    const frame = Math.floor(time * 5.5) % 2;
+    for (let i = 0; i < this.enemySprites.length; i += 1) {
+      const slot = this.enemySprites[i];
+      const e = snapshot.enemies[i];
+      if (!e || !e.active) {
+        slot.mesh.visible = false;
+        continue;
+      }
+      slot.mesh.visible = true;
+      const wp = bloodToWorld(e.x, e.y);
+      let texArr = this.atlas.enemies.lancer;
+      let sx = 1.65;
+      let sy = 1.95;
+      if (e.kind === ENEMY_SHIELD) { texArr = this.atlas.enemies.shield; sx = 1.75; sy = 2.0; }
+      else if (e.kind === ENEMY_ARCHER) { texArr = this.atlas.enemies.archer; sx = 1.65; sy = 1.95; }
+      else if (e.kind === ENEMY_BEAR) { texArr = this.atlas.enemies.bear; sx = 2.55; sy = 2.08; }
+      else if (e.kind === ENEMY_LION) { texArr = this.atlas.enemies.lion; sx = 2.5; sy = 1.88; }
+      else if (e.kind === ENEMY_GOLIATH) { texArr = this.atlas.enemies.goliath; sx = 3.05; sy = 3.85; }
+
+      slot.mat.map = texArr[frame];
+      slot.mat.color.set(e.hitFlash > 0 ? '#fff0c8' : '#ffffff');
+      slot.mesh.position.set(wp.x, wp.y, 0.05);
+      slot.mesh.scale.set(e.facing < 0 ? -sx : sx, sy, 1);
+    }
+  }
+
+  _syncWaves(snapshot) {
+    while (this.waveSprites.length < 16) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.atlas.projectiles.wave,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+      mesh.renderOrder = 14;
+      this.scene.add(mesh);
+      this.waveSprites.push({ mesh, mat });
+    }
+
+    let firstSpecialPos = null;
+    for (let i = 0; i < this.waveSprites.length; i += 1) {
+      const slot = this.waveSprites[i];
+      const w = snapshot.waves[i];
+      if (!w || !w.active) {
+        slot.mesh.visible = false;
+        continue;
+      }
+      slot.mesh.visible = true;
+      const wp = bloodToWorld(w.x, w.y);
+      const isWave = w.kind === PROJ_ANOINTING_WAVE;
+      const isBossWave = w.kind === PROJ_BOSS_WAVE;
+      const isStone = w.kind === PROJ_SLING_STONE || w.kind === PROJ_ANOINTED_STONE || w.kind === PROJ_SMOOTH_STONE;
+
+      if (isWave) {
+        slot.mat.map = this.atlas.projectiles.wave;
+        slot.mat.blending = THREE.AdditiveBlending;
+        const sz = Math.max(1.6, w.radius * WORLD_SCALE * 2.7);
+        slot.mesh.scale.set(w.vx < 0 ? -sz * 0.85 : sz * 0.85, sz * 1.25, 1);
+        if (!firstSpecialPos) firstSpecialPos = wp;
+      } else if (isBossWave) {
+        slot.mat.map = this.atlas.projectiles.bossWave;
+        slot.mat.blending = THREE.AdditiveBlending;
+        slot.mesh.scale.set(2.1, 1.4, 1);
+      } else if (isStone) {
+        slot.mat.map = w.kind === PROJ_SLING_STONE ? this.atlas.projectiles.stone : this.atlas.projectiles.anointed;
+        slot.mat.blending = w.kind === PROJ_SLING_STONE ? THREE.NormalBlending : THREE.AdditiveBlending;
+        slot.mesh.scale.set(0.65, 0.65, 1);
+        if (w.kind !== PROJ_SLING_STONE && !firstSpecialPos) firstSpecialPos = wp;
+      } else {
+        slot.mat.map = this.atlas.projectiles.javelin;
+        slot.mat.blending = THREE.NormalBlending;
+        slot.mesh.scale.set(w.vx < 0 ? -1.4 : 1.4, 0.55, 1);
+      }
+      slot.mesh.position.set(wp.x, wp.y, 0.18);
+    }
+    return firstSpecialPos;
+  }
+
+  _updateEmbers(time, litAltarPos) {
+    const pos = this.emberPoints.geometry.attributes.position;
+    for (let i = 0; i < this.emberMeta.length; i += 1) {
+      const m = this.emberMeta[i];
+      const y = ((time * m.vy + m.phase) % 4.6) + 0.25;
+      let x = m.baseX + Math.sin(time * 1.2 + m.phase) * 0.6;
+      if (m.isAltar && litAltarPos) {
+        x = litAltarPos.x + Math.sin(time * 2.1 + m.phase) * 1.3;
+      }
+      pos.setXYZ(i, x, y, pos.getZ(i));
+    }
+    pos.needsUpdate = true;
+  }
+
+  _projectToScreen(wx, wy, wz = 0) {
+    this._projVec.set(wx, wy, wz);
+    this._projVec.project(this.camera);
+    return {
+      x: (this._projVec.x * 0.5 + 0.5) * this.width,
+      y: (-this._projVec.y * 0.5 + 0.5) * this.height,
+    };
+  }
+
+  _drawDebug(snapshot, fps, animLabel) {
+    if (!this.debugCtx || !this.debugCanvas) return;
+    const ctx = this.debugCtx;
+    ctx.clearRect(0, 0, this.width, this.height);
+    if (!this.debugEnabled) return;
+
+    ctx.save();
+    ctx.font = '11px ui-monospace, SFMono-Regular, monospace';
+    ctx.lineWidth = 1.5;
+
+    // Player hitbox & foot anchor
+    const pFoot = bloodToWorld(snapshot.player.x, snapshot.player.y);
+    const pTop = bloodToWorld(snapshot.player.x, snapshot.player.y - PLAYER_H);
+    const pL = this._projectToScreen(pFoot.x - PLAYER_HALF_W * WORLD_SCALE, pTop.y);
+    const pR = this._projectToScreen(pFoot.x + PLAYER_HALF_W * WORLD_SCALE, pFoot.y);
+    ctx.strokeStyle = '#5ef2a5';
+    ctx.strokeRect(pL.x, pL.y, pR.x - pL.x, pR.y - pL.y);
+    const pf = this._projectToScreen(pFoot.x, pFoot.y);
+    ctx.fillStyle = '#ffe58d';
+    ctx.fillRect(pf.x - 4, pf.y - 1, 8, 2);
+    ctx.fillRect(pf.x - 1, pf.y - 4, 2, 8);
+    ctx.fillText(`DAVID [${animLabel}] (${Math.round(snapshot.player.x)},${Math.round(snapshot.player.y)})`, pL.x - 4, pL.y - 6);
+
+    // Enemy hitboxes, AI states & look-ahead ground sensors
+    for (const e of snapshot.enemies) {
+      if (!e.active) continue;
+      const d = enemyDims(e.kind);
+      const ef = bloodToWorld(e.x, e.y);
+      const et = bloodToWorld(e.x, e.y - d.h);
+      const l = this._projectToScreen(ef.x - d.halfW * WORLD_SCALE, et.y);
+      const r = this._projectToScreen(ef.x + d.halfW * WORLD_SCALE, ef.y);
+      ctx.strokeStyle = e.kind === ENEMY_GOLIATH ? '#ff9f43' : '#ff6b6b';
+      ctx.strokeRect(l.x, l.y, r.x - l.x, r.y - l.y);
+      // Look-ahead ground sensor dot
+      const lookX = bloodToWorld(e.x + (e.facing >= 0 ? 1 : -1) * (d.halfW * 2 * 0.7), e.y + 4);
+      const ls = this._projectToScreen(lookX.x, lookX.y);
+      ctx.fillStyle = '#6ec8ff';
+      ctx.fillRect(ls.x - 3, ls.y - 3, 6, 6);
+      ctx.fillStyle = '#ffe8a8';
+      const stateName = AI_STATE_NAMES[e.aiState] || String(e.aiState);
+      ctx.fillText(`${ENEMY_NAMES[e.kind] || '?'} · ${stateName} HP:${e.hp}`, l.x - 4, l.y - 5);
+    }
+
+    // Top-center compact telemetry strip
+    ctx.fillStyle = 'rgba(18, 12, 16, 0.82)';
+    ctx.fillRect(this.width * 0.5 - 175, 10, 350, 26);
+    ctx.strokeStyle = '#c8974f';
+    ctx.strokeRect(this.width * 0.5 - 175, 10, 350, 26);
+    ctx.fillStyle = '#ffe49c';
+    ctx.fillText(
+      `FPS: ${fps} | BLOOM: ${this.lighting.useBloom ? 'ON' : 'OFF'} | MOUNT: ${snapshot.player.mounted ? 'DONKEY' : 'FOOT'} | WAVES: ${snapshot.waves.length}`,
+      this.width * 0.5 - 165,
+      27
+    );
+    ctx.restore();
+  }
+
+  triggerShake(amount = 0.25) {
+    this.screenShake = Math.max(this.screenShake, amount);
+  }
+
+  resize(width, height) {
+    this.width = Math.max(320, width);
+    this.height = Math.max(180, height);
+    this.renderer.setSize(this.width, this.height, false);
+    this.camera.aspect = this.width / this.height;
+    this.camera.updateProjectionMatrix();
+    this.water.resize(this.width, this.height);
+    this.lighting.resize(this.width, this.height);
+    if (this.debugCanvas) {
+      this.debugCanvas.width = this.width;
+      this.debugCanvas.height = this.height;
+    }
+  }
+
+  render(snapshot, time, dt, fps = 60) {
+    this._syncLevelGeometry(snapshot);
+    this.skyMat.uniforms.uTime.value = time;
+
+    // Camera follows Blood camera_x smoothly with subtle hit-shake (zero drift)
+    const camCenterBloodX = snapshot.cameraX + 480;
+    const targetCamX = Math.max(8.2, Math.min(41.8, camCenterBloodX * WORLD_SCALE));
+    if (this.smoothCamX === undefined) this.smoothCamX = targetCamX;
+    this.smoothCamX += (targetCamX - this.smoothCamX) * Math.min(1, dt * 10);
+    this.screenShake = Math.max(0, this.screenShake - dt * 1.4);
+    const sx = (Math.random() - 0.5) * this.screenShake;
+    const sy = (Math.random() - 0.5) * this.screenShake * 0.6;
+    this.camera.position.set(this.smoothCamX + sx, 2.75 + sy, 13.8);
+    this.camera.lookAt(this.smoothCamX, 1.35, 0);
+
+    // Keep sky & parallax planes locked relative to camera
+    this.skyMesh.position.x = this.smoothCamX;
+    this.distantGoliath.position.x = this.smoothCamX * 0.92 + 12;
+    this.farHills.forEach((h, i) => { h.position.x = (i - 1) * 38 + this.smoothCamX * 0.72; });
+    this.midHills.forEach((h, i) => { h.position.x = (i - 1) * 32 + this.smoothCamX * 0.42; });
+
+    // Update Player sprite & animation
+    const p = snapshot.player;
+    const pPos = bloodToWorld(p.x, p.y);
+    const set = p.mounted ? this.atlas.davidDonkey : this.atlas.david;
+    let animLabel = 'IDLE';
+    let tex = set.idle[Math.floor(time * 2.4) % set.idle.length];
+    if (p.attackState === ATK_SPECIAL_RELEASE) {
+      tex = set.special[0];
+      animLabel = 'SPECIAL';
+    } else if (p.attackState === ATK_SLASH) {
+      tex = set.attack[0];
+      animLabel = 'ATTACK';
+    } else if (p.attackState === ATK_CHARGE) {
+      tex = set.special[0];
+      animLabel = 'CHARGE';
+    } else if (!p.onGround) {
+      tex = set.jump[0];
+      animLabel = 'JUMP';
+    } else if (Math.abs(p.vx) > 22) {
+      tex = set.run[Math.floor(time * (p.mounted ? 10 : 8)) % set.run.length];
+      animLabel = p.mounted ? 'GALLOP' : 'RUN';
+    }
+    this.playerMat.map = tex;
+    this.playerMat.color.set(p.hitFlash > 0 ? '#ffd2a0' : p.attackState === ATK_CHARGE ? '#ffe89c' : '#ffffff');
+    const baseW = p.mounted ? 2.25 : 1.5;
+    const baseH = p.mounted ? 2.25 : 1.8;
+    const dir = p.facing < 0 ? -1 : 1;
+    this.playerMesh.position.set(pPos.x, pPos.y, 0.12);
+    this.playerMesh.scale.set(dir * (baseW / 1.5) * p.squashX, (baseH / 1.8) * p.squashY, 1);
+
+    // Update Altars & gather lit positions for PointLights + water reflection shimmer
+    const altarFrame = Math.floor(time * 6) % 2;
+    const altarLightsInfo = [];
+    let mainLitAltar = null;
+    for (const a of this.altarSprites) {
+      const stateAltar = snapshot.altars[a.index];
+      const lit = Boolean(stateAltar && stateAltar.activated);
+      a.mat.map = lit ? this.atlas.env.altarLit[altarFrame] : this.atlas.env.altarUnlit;
+      altarLightsInfo.push({ x: a.wp.x, y: a.wp.y, lit });
+      if (lit && !mainLitAltar) mainLitAltar = a.wp;
+    }
+
+    // Update Pickups
+    for (const pk of this.pickupSprites) {
+      const stateW = snapshot.waters[pk.index];
+      pk.mesh.visible = Boolean(stateW && stateW.active);
+      if (pk.mesh.visible) {
+        pk.mesh.position.y = pk.baseY + Math.sin(time * 3.0 + pk.bobPhase) * 0.12;
+      }
+    }
+
+    this._syncEnemies(snapshot, time);
+    const activeWavePos = this._syncWaves(snapshot);
+    this._updateEmbers(time, mainLitAltar);
+
+    // Dynamic lights
+    this.lighting.update(time, altarLightsInfo, activeWavePos, pPos);
+
+    // Pass 1: real-time reflection capture (hiding water + foreground reeds)
+    this.water.renderReflection(
+      time,
+      this.foregroundReeds,
+      mainLitAltar ? mainLitAltar.x : -999,
+      mainLitAltar ? 1.0 : 0.0,
+      activeWavePos ? activeWavePos.x : -999,
+      activeWavePos ? 1.0 : 0.0
+    );
+
+    // Pass 2: main scene + selective UnrealBloomPass
+    this.lighting.render();
+
+    // Pass 3: crisp 2D F1 Debug Overlay
+    this._drawDebug(snapshot, fps, animLabel);
+  }
+
+  dispose() {
+    this.atlas.dispose();
+    this.water.dispose();
+    this.lighting.dispose();
+    this.renderer.dispose();
+  }
+}

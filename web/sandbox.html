@@ -3,44 +3,95 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sandbox de Sprites 2K · Caminho do Deserto</title>
+  <title>Davi Adventures · Sandbox HD-2D (Blood WASM + Three.js)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23231320'/%3E%3Cpath d='M16 5l4 10-4 12-4-12z' fill='%23ffcf6b'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Plus+Jakarta+Sans:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="sandbox/sandbox.css?v=1.0.0" />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Plus+Jakarta+Sans:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="sandbox/sandbox.css?v=2.0.0" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
-  <main class="sb-shell" aria-label="Sandbox de validação visual de sprites 2K">
-    <header class="sb-toolbar">
-      <div class="sb-title-group">
-        <h1 class="sb-title">Sandbox 2K · Caminho do Deserto</h1>
-        <a href="index.html" class="sb-back">← Voltar ao jogo</a>
-      </div>
-      <div class="sb-buttons">
-        <button type="button" class="sb-btn" id="sb-btn-mount">Montar Jumento (M)</button>
-        <button type="button" class="sb-btn" id="sb-btn-bear">Spawn Urso</button>
-        <button type="button" class="sb-btn" id="sb-btn-lion">Spawn Leão</button>
-        <button type="button" class="sb-btn" id="sb-btn-goliath">Spawn Golias</button>
-        <button type="button" class="sb-btn" id="sb-btn-reset">Resetar</button>
-        <button type="button" class="sb-btn" id="sb-btn-debug">Debug (F1)</button>
-      </div>
-    </header>
+  <main class="hd-shell" aria-label="Sandbox HD-2D estilo Kingdom Two Crowns">
+    <div class="hd-stage" id="sb-stage">
+      <canvas id="sb-gl-canvas" aria-label="Cena WebGL 2.5D com reflexo na água"></canvas>
+      <canvas id="sb-debug-canvas" aria-hidden="true"></canvas>
 
-    <section class="sb-frame">
-      <canvas id="sb-canvas" width="960" height="540" aria-label="Mini-fase de teste com sprites 2K"></canvas>
-      <div class="sb-debug-badge" id="sb-debug-badge" hidden>FPS: 60</div>
+      <!-- Minimalist top-left Kingdom-style resource bars -->
+      <aside class="hd-hud" aria-label="Status de Davi">
+        <div class="hd-stat">
+          <span class="hd-stat-label">HP</span>
+          <div class="hd-track"><div class="hd-fill hd-fill--hp" id="sb-bar-hp"></div></div>
+        </div>
+        <div class="hd-stat">
+          <span class="hd-stat-label">Armadura</span>
+          <div class="hd-track"><div class="hd-fill hd-fill--armor" id="sb-bar-armor"></div></div>
+        </div>
+        <div class="hd-stat">
+          <span class="hd-stat-label">Água</span>
+          <div class="hd-track"><div class="hd-fill hd-fill--water" id="sb-bar-water"></div></div>
+        </div>
+        <div class="hd-stat">
+          <span class="hd-stat-label">Unção</span>
+          <div class="hd-track"><div class="hd-fill hd-fill--anoint" id="sb-bar-anoint"></div></div>
+        </div>
+      </aside>
 
-      <div class="sb-preloader" id="sb-preloader">
-        <h2 class="sb-pre-title">Carregando Assets 2K</h2>
-        <div class="sb-pre-track"><div class="sb-pre-fill" id="sb-pre-fill"></div></div>
-        <p class="sb-pre-text" id="sb-pre-text">Lendo manifest.json...</p>
+      <!-- Discreet top-right test controls -->
+      <nav class="hd-actions" aria-label="Controles de teste da sandbox">
+        <button type="button" class="hd-btn" id="sb-btn-bear">Spawn Urso</button>
+        <button type="button" class="hd-btn" id="sb-btn-lion">Spawn Leão</button>
+        <button type="button" class="hd-btn" id="sb-btn-goliath">Spawn Golias</button>
+        <button type="button" class="hd-btn" id="sb-btn-mount">Montar (M)</button>
+        <button type="button" class="hd-btn" id="sb-btn-debug">Debug (F1)</button>
+        <button type="button" class="hd-btn" id="sb-btn-pause" aria-label="Pausar (P)">Pausar (P)</button>
+        <a href="index.html" class="hd-btn hd-btn--link">← Campanha</a>
+      </nav>
+
+      <!-- Subtle floating status toast -->
+      <div class="hd-toast" id="sb-toast" role="status" aria-live="polite"></div>
+
+      <!-- Minimal bottom key hints -->
+      <footer class="hd-hints" aria-label="Atalhos de teclado">
+        <span><kbd>A/D</kbd> Mover</span>
+        <span><kbd>Espaço</kbd> Pular</span>
+        <span><kbd>E</kbd> Ataque</span>
+        <span><kbd>C</kbd> Corte da Unção</span>
+        <span><kbd>M</kbd> Montar</span>
+        <span><kbd>F1</kbd> Debug</span>
+      </footer>
+
+      <!-- Pause overlay -->
+      <div class="hd-pause" id="sb-pause-overlay" aria-hidden="true">
+        <div class="hd-pause-card" role="dialog" aria-modal="true" aria-labelledby="sb-pause-title">
+          <h2 class="hd-pause-title" id="sb-pause-title">Pausa</h2>
+          <p class="hd-pause-sub">Sandbox HD-2D · Belém &amp; Vale de Elá</p>
+          <div class="hd-pause-btns">
+            <button type="button" class="hd-btn hd-btn--primary" id="sb-btn-resume">Continuar</button>
+            <button type="button" class="hd-btn" id="sb-btn-restart">Reiniciar Sandbox</button>
+            <a href="index.html" class="hd-btn hd-btn--link">Menu Inicial</a>
+          </div>
+        </div>
       </div>
-    </section>
 
-    <p class="sb-hint">A/D ou ←/→ mover · Espaço pular · J/Z/Clique atacar · K especial · M montar no Jumento · F1 hitboxes &amp; FPS</p>
+      <!-- Preloader -->
+      <div class="hd-preloader" id="sb-preloader">
+        <h1 class="hd-pre-title">Davi Adventures</h1>
+        <p class="hd-pre-sub">Sandbox HD-2D · Blood WASM + Three.js</p>
+        <div class="hd-pre-track"><div class="hd-pre-fill" id="sb-pre-fill"></div></div>
+        <p class="hd-pre-msg" id="sb-pre-text">Preparando motor...</p>
+      </div>
+    </div>
   </main>
 
-  <script defer src="sandbox/sprite_animator.js?v=1.0.0"></script>
-  <script defer src="sandbox/sandbox_engine.js?v=1.0.0"></script>
+  <script src="game-wasm.js?v=0.4.2"></script>
+  <script type="module" src="src/renderer3d/sandbox_app.js?v=0.4.2"></script>
 </body>
 </html>
