@@ -39,22 +39,26 @@ const WATER_FRAGMENT = /* glsl */ `
 
     // Mirror vertically across the shoreline Y=0 screen position
     float distFromShore = max(0.0, uHorizonScreenY - screenUv.y);
-    float reflY = clamp(uHorizonScreenY + distFromShore * 0.99, 0.004, 0.996);
+    float reflY = clamp(uHorizonScreenY + distFromShore * 0.96, 0.004, 0.996);
 
-    // Multi-frequency Kingdom-style horizontal pixel-ish ripple distortion
-    float waveA = sin(vWorldPos.x * 3.1 + uTime * 2.1 + depth * 22.0);
-    float waveB = sin(vWorldPos.x * 6.8 - uTime * 1.65 + depth * 40.0);
-    float waveC = cos(vWorldPos.x * 1.7 + uTime * 1.15 - depth * 12.0);
-    float rippleAmp = (0.0018 + depth * 0.0072);
-    float offsetX = (waveA * 0.55 + waveB * 0.30 + waveC * 0.15) * rippleAmp;
-    float offsetY = sin(vWorldPos.x * 4.2 + uTime * 2.7 + depth * 28.0) * rippleAmp * 0.4;
+    // Calm Kingdom: Two Crowns horizontal glassy ripples (no diagonal zigzags)
+    float waveA = sin(depth * 95.0 - uTime * 2.2 + vWorldPos.x * 1.1);
+    float waveB = sin(depth * 165.0 + uTime * 1.6 - vWorldPos.x * 2.1);
+    float waveC = cos(vWorldPos.x * 2.4 + uTime * 0.9);
+    float rippleAmp = (0.0008 + depth * 0.0038);
+    float offsetX = (waveA * 0.50 + waveB * 0.30 + waveC * 0.20) * rippleAmp;
+    float offsetY = sin(depth * 60.0 + uTime * 1.8) * rippleAmp * 0.22;
 
     vec2 rUv = vec2(clamp(screenUv.x + offsetX, 0.003, 0.997), clamp(reflY + offsetY, 0.003, 0.997));
     vec3 refl = texture2D(uReflectTex, rUv).rgb;
 
     // Tint & deepen water with distance from shoreline
-    vec3 tint = mix(uWaterTint, uDeepTint, smoothstep(0.0, 0.85, depth));
-    vec3 col = mix(refl * tint, uDeepTint * 0.48, smoothstep(0.18, 0.95, depth) * 0.48);
+    vec3 tint = mix(uWaterTint, uDeepTint, smoothstep(0.0, 0.88, depth));
+    vec3 col = mix(refl * tint * 0.92, uDeepTint * 0.42, smoothstep(0.14, 0.96, depth) * 0.58);
+
+    // Subtle horizontal shimmer bands catching twilight sky
+    float band = smoothstep(0.75, 1.0, sin(depth * 110.0 - uTime * 1.9 + waveC)) * (1.0 - depth * 0.65);
+    col += uHorizonGlow * band * 0.08;
 
     // Dynamic shimmering reflection trail from lit Altar fire
     float fireDx = abs(vWorldPos.x - uFireX);

@@ -95,18 +95,32 @@ function makeSilhouetteTexture(drawFn, w, h) {
 function makeDistantGoliathTex() {
   return makeSilhouetteTexture((ctx) => {
     ctx.fillStyle = '#2b1420';
-    // Towering silhouette on the horizon watching the valley
-    ctx.fillRect(28, 12, 16, 16); // helmet
-    ctx.fillRect(22, 4, 24, 9);   // plume
-    ctx.fillRect(18, 28, 36, 46); // broad shoulders & chest
-    ctx.fillRect(22, 74, 11, 42); // leg L
-    ctx.fillRect(39, 74, 11, 42); // leg R
-    ctx.fillRect(58, 2, 4, 114);  // colossal spear shaft
-    ctx.fillRect(54, 0, 12, 12);  // spearhead
-    ctx.fillRect(6, 32, 14, 48);  // shield
-    // Tiny warm glint on forehead/eye
+    // Curved colossal silhouette on the horizon ridge
+    ctx.beginPath();
+    ctx.moveTo(22, 120);
+    ctx.lineTo(24, 72);
+    ctx.lineTo(16, 44);
+    ctx.lineTo(22, 26);
+    ctx.lineTo(31, 22);
+    ctx.lineTo(32, 12);
+    ctx.lineTo(42, 12);
+    ctx.lineTo(43, 22);
+    ctx.lineTo(54, 28);
+    ctx.lineTo(58, 56);
+    ctx.lineTo(50, 74);
+    ctx.lineTo(52, 120);
+    ctx.closePath();
+    ctx.fill();
+    // Crested helmet plume
+    ctx.fillRect(24, 5, 22, 6);
+    ctx.fillRect(28, 2, 14, 4);
+    // Colossal spear & shield edge
+    ctx.fillRect(60, 0, 3, 120);
+    ctx.fillRect(57, 0, 9, 10);
+    ctx.fillRect(6, 36, 13, 46);
+    // Tiny warm forehead glint
     ctx.fillStyle = '#ff9852';
-    ctx.fillRect(33, 18, 3, 2);
+    ctx.fillRect(35, 16, 3, 2);
   }, 72, 120);
 }
 
@@ -229,16 +243,17 @@ export class KingdomScene25D {
       this.midHills.push(m);
     }
 
-    // Foreground dark reed silhouettes along the river edge (Z = +2.8, hidden from reflection pass)
+    // Foreground dark reed silhouettes emerging cleanly from the bottom edge (hidden from reflection pass)
     const reedMat = new THREE.MeshBasicMaterial({
       map: this.atlas.env.reed,
       transparent: true,
       alphaTest: 0.25,
       depthWrite: false,
     });
-    for (let i = 0; i < 24; i += 1) {
-      const rm = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.9), reedMat);
-      rm.position.set(i * 2.4 - 4, -0.55, 2.8 + (i % 3) * 0.25);
+    for (let i = 0; i < 18; i += 1) {
+      const h = 1.65 + (i % 3) * 0.48;
+      const rm = new THREE.Mesh(new THREE.PlaneGeometry(2.15, h), reedMat);
+      rm.position.set(i * 3.1 - 3, -2.55 + h * 0.35, 3.1 + (i % 2) * 0.25);
       rm.renderOrder = 30;
       this.scene.add(rm);
       this.foregroundReeds.push(rm);
@@ -448,13 +463,13 @@ export class KingdomScene25D {
       slot.mesh.visible = true;
       const wp = bloodToWorld(e.x, e.y);
       let texArr = this.atlas.enemies.lancer;
-      let sx = 1.65;
-      let sy = 1.95;
-      if (e.kind === ENEMY_SHIELD) { texArr = this.atlas.enemies.shield; sx = 1.75; sy = 2.0; }
-      else if (e.kind === ENEMY_ARCHER) { texArr = this.atlas.enemies.archer; sx = 1.65; sy = 1.95; }
-      else if (e.kind === ENEMY_BEAR) { texArr = this.atlas.enemies.bear; sx = 2.55; sy = 2.08; }
-      else if (e.kind === ENEMY_LION) { texArr = this.atlas.enemies.lion; sx = 2.5; sy = 1.88; }
-      else if (e.kind === ENEMY_GOLIATH) { texArr = this.atlas.enemies.goliath; sx = 3.05; sy = 3.85; }
+      let sx = 1.32;
+      let sy = 1.48;
+      if (e.kind === ENEMY_SHIELD) { texArr = this.atlas.enemies.shield; sx = 1.38; sy = 1.52; }
+      else if (e.kind === ENEMY_ARCHER) { texArr = this.atlas.enemies.archer; sx = 1.32; sy = 1.48; }
+      else if (e.kind === ENEMY_BEAR) { texArr = this.atlas.enemies.bear; sx = 1.92; sy = 1.58; }
+      else if (e.kind === ENEMY_LION) { texArr = this.atlas.enemies.lion; sx = 1.88; sy = 1.38; }
+      else if (e.kind === ENEMY_GOLIATH) { texArr = this.atlas.enemies.goliath; sx = 2.12; sy = 2.58; }
 
       slot.mat.map = texArr[frame];
       slot.mat.color.set(e.hitFlash > 0 ? '#fff0c8' : '#ffffff');
@@ -583,16 +598,19 @@ export class KingdomScene25D {
       ctx.fillText(`${ENEMY_NAMES[e.kind] || '?'} · ${stateName} HP:${e.hp}`, l.x - 4, l.y - 5);
     }
 
-    // Top-center compact telemetry strip
-    ctx.fillStyle = 'rgba(18, 12, 16, 0.82)';
-    ctx.fillRect(this.width * 0.5 - 175, 10, 350, 26);
+    // Top-left compact telemetry strip placed cleanly below resource HUD
+    const boxX = 16;
+    const boxY = 128;
+    const boxW = 368;
+    ctx.fillStyle = 'rgba(18, 12, 16, 0.84)';
+    ctx.fillRect(boxX, boxY, boxW, 24);
     ctx.strokeStyle = '#c8974f';
-    ctx.strokeRect(this.width * 0.5 - 175, 10, 350, 26);
+    ctx.strokeRect(boxX, boxY, boxW, 24);
     ctx.fillStyle = '#ffe49c';
     ctx.fillText(
       `FPS: ${fps} | BLOOM: ${this.lighting.useBloom ? 'ON' : 'OFF'} | MOUNT: ${snapshot.player.mounted ? 'DONKEY' : 'FOOT'} | WAVES: ${snapshot.waves.length}`,
-      this.width * 0.5 - 165,
-      27
+      boxX + 10,
+      boxY + 16
     );
     ctx.restore();
   }

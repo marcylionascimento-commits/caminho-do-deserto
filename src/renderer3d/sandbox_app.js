@@ -164,21 +164,22 @@ function bindEvents() {
     }
     if (ev.repeat) return;
 
-    if (ev.code === 'Escape' || ev.code === 'KeyP') {
+    const k = (ev.key || '').toLowerCase();
+    if (ev.code === 'Escape' || ev.code === 'KeyP' || k === 'p' || k === 'escape') {
       setPaused(!paused);
       return;
     }
-    if (ev.code === 'F1') {
+    if (ev.code === 'F1' || k === 'f1') {
       toggleDebug();
       return;
     }
     if (paused) return;
 
-    if (ev.code === 'KeyM') {
+    if (ev.code === 'KeyM' || k === 'm') {
       toggleMount();
       return;
     }
-    if (ev.code === 'KeyC') {
+    if (ev.code === 'KeyC' || k === 'c') {
       castSpecialWave();
       return;
     }

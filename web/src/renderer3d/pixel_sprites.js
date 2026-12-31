@@ -329,70 +329,90 @@ function drawGroundTile() {
 }
 
 function drawOliveTree() {
-  const { c, ctx } = makeCanvas(64, 80);
-  // Gnarled trunk
-  px(ctx, 27, 46, 10, 34, '#3a291e');
-  px(ctx, 32, 46, 5, 34, '#5e432f'); // fire/sun rim
-  px(ctx, 23, 38, 8, 12, '#3a291e');
-  px(ctx, 34, 36, 9, 12, '#4a3425');
-  px(ctx, 22, 74, 20, 6, '#2b1e16');
-  // Layered silver-green olive canopy (Kingdom palette)
-  const blobs = [
-    [10, 20, 24, 18, '#263421'], [28, 12, 26, 20, '#2a3a24'], [18, 8, 22, 16, '#33462a'],
-    [34, 22, 24, 16, '#222f1d'], [12, 22, 18, 6, '#4d6138'], [30, 14, 18, 6, '#65733e'],
-    [22, 9, 16, 4, '#8d8c4a'], // sunset golden crown catch
+  const { c, ctx } = makeCanvas(96, 120);
+  // Gnarled twisted trunk & roots
+  px(ctx, 41, 70, 12, 48, '#2d1f17');
+  px(ctx, 48, 70, 5, 46, '#543c2b');
+  px(ctx, 37, 108, 22, 10, '#241812');
+  px(ctx, 31, 56, 12, 18, '#2d1f17');
+  px(ctx, 51, 54, 14, 18, '#3b291e');
+  px(ctx, 25, 48, 10, 10, '#241912');
+  px(ctx, 59, 46, 12, 10, '#3b291e');
+
+  // Organic layered Mediterranean olive canopy clusters
+  const circles = [
+    [28, 44, 18, '#1b2618'], [48, 36, 22, '#202d1c'], [68, 44, 17, '#192417'],
+    [34, 30, 16, '#263620'], [58, 28, 17, '#293a22'], [46, 22, 16, '#314428'],
+    [22, 46, 11, '#26351f'], [72, 46, 10, '#24321e'],
+    // Silver-green foliage highlights catching sunset light
+    [36, 24, 11, '#4c5f35'], [56, 24, 12, '#5a6b39'], [45, 17, 12, '#7d8143'],
+    [28, 36, 10, '#3f512e'], [64, 36, 9, '#495b33'],
   ];
-  for (const [x, y, w, h, col] of blobs) px(ctx, x, y, w, h, col);
+  for (const [cx, cy, r, col] of circles) {
+    ctx.fillStyle = col;
+    for (let y = -r; y <= r; y += 2) {
+      const span = Math.floor(Math.sqrt(Math.max(0, r * r - y * y)));
+      ctx.fillRect(Math.round(cx - span), Math.round(cy + y), Math.round(span * 2), 2);
+    }
+  }
   return toPixelTex(c);
 }
 
 function drawTallGrass() {
-  const { c, ctx } = makeCanvas(32, 24);
-  const blades = [2, 6, 9, 14, 18, 21, 26, 29];
-  blades.forEach((bx, i) => {
-    const bh = 8 + ((i * 5) % 11);
-    px(ctx, bx, 24 - bh, 2, bh, i % 2 === 0 ? '#2b321d' : '#434d28');
-    px(ctx, bx, 24 - bh, 2, 2, '#999749');
-  });
+  const { c, ctx } = makeCanvas(48, 28);
+  for (let i = 0; i < 14; i += 1) {
+    const bx = 2 + i * 3;
+    const bh = 8 + ((i * 7) % 16);
+    const lean = (i % 3) - 1;
+    px(ctx, bx, 28 - bh, 2, bh, i % 2 === 0 ? '#242b19' : '#3a4424');
+    px(ctx, bx + lean, 28 - bh - 2, 2, 4, '#888a43');
+  }
   return toPixelTex(c);
 }
 
 function drawReedSilhouette() {
-  const { c, ctx } = makeCanvas(48, 48);
-  const stalks = [3, 9, 14, 21, 27, 34, 39, 44];
+  const { c, ctx } = makeCanvas(64, 72);
+  // Organic tall lakeside reeds anchored cleanly from the bottom edge (zero floating horizontal bar)
+  const stalks = [4, 11, 17, 24, 31, 39, 46, 53, 59];
   stalks.forEach((sx, i) => {
-    const h = 18 + ((i * 11) % 24);
-    const tilt = i % 2 === 0 ? -2 : 2;
-    px(ctx, sx, 48 - h, 2, h, '#0e0b11');
-    px(ctx, sx + tilt, 48 - h - 5, 3, 7, '#161119');
+    const h = 24 + ((i * 19) % 42);
+    const lean = (i % 2 === 0 ? -1 : 1) * (1 + (i % 3));
+    for (let y = 0; y < h; y += 4) {
+      const ox = Math.round((y / h) * lean * 2.5);
+      const w = y < h * 0.35 ? 3 : 2;
+      px(ctx, sx + ox, 72 - y - 4, w, 4, '#0c0910');
+    }
+    // Cattail tip on alternating tall stalks
+    if (h > 42) {
+      const ox = Math.round(lean * 2.5);
+      px(ctx, sx + ox - 1, 72 - h - 8, 4, 11, '#18101c');
+    }
   });
-  px(ctx, 0, 42, 48, 6, '#09070c');
   return toPixelTex(c);
 }
 
 function drawAltar(lit, frameIdx) {
-  const { c, ctx } = makeCanvas(48, 64);
-  // Carved limestone pedestal
-  px(ctx, 6, 56, 36, 8, '#3f342c');
-  px(ctx, 10, 46, 28, 10, '#5d4f42');
-  px(ctx, 13, 32, 22, 14, '#705f4e');
-  px(ctx, 9, 28, 30, 5, '#8c7760');
-  px(ctx, 9, 28, 30, 2, lit ? '#f2ba66' : '#a89178');
-  // Bas-relief bronze stripe
-  px(ctx, 18, 35, 12, 8, '#46382c');
-  px(ctx, 21, 36, 6, 6, lit ? '#e2a346' : '#706050');
-  // Charred logs / brazier bowl
-  px(ctx, 15, 25, 18, 4, '#291c15');
-  px(ctx, 17, 23, 14, 3, '#3c2519');
+  const { c, ctx } = makeCanvas(64, 80);
+  // Stepped carved limestone base
+  px(ctx, 8, 70, 48, 10, '#362c25');
+  px(ctx, 13, 58, 38, 12, '#534538');
+  px(ctx, 17, 40, 30, 18, '#6b5948');
+  px(ctx, 12, 34, 40, 7, '#87725b');
+  px(ctx, 12, 34, 40, 2, lit ? '#f8c873' : '#a89178');
+  px(ctx, 24, 44, 16, 10, '#3f3227');
+  px(ctx, 27, 46, 10, 6, lit ? '#e6a545' : '#6c5c4c');
+  // Brazier & charred wood
+  px(ctx, 18, 30, 28, 5, '#261a14');
+  px(ctx, 21, 27, 22, 4, '#3d2418');
 
   if (lit) {
-    // High-luminance multi-frame animated flame (triggers selective Bloom!)
-    const sway = (frameIdx % 2 === 0 ? -2 : 2);
-    px(ctx, 16, 12, 16, 12, '#e85d1a');
-    px(ctx, 18 + sway * 0.5, 6, 12, 16, '#ff9a2e');
-    px(ctx, 20 + sway, 10, 8, 11, '#ffe477');
-    px(ctx, 22 + sway * 0.5, 14, 4, 7, '#ffffff');
-    px(ctx, 21 - sway, 3, 3, 3, '#ffdf73');
+    const sway = frameIdx % 2 === 0 ? -2 : 2;
+    px(ctx, 22, 16, 20, 13, '#e05216');
+    px(ctx, 24 + sway * 0.5, 9, 16, 18, '#ff982b');
+    px(ctx, 26 + sway, 13, 12, 12, '#ffe67d');
+    px(ctx, 29 + sway * 0.5, 18, 6, 7, '#ffffff');
+    px(ctx, 27 - sway, 4, 3, 4, '#ffe17a');
+    px(ctx, 36 + sway, 7, 2, 3, '#ffbc52');
   }
   return toPixelTex(c);
 }
