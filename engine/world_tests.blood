@@ -1,6 +1,6 @@
 namespace deserto
 
-test "altar activation saves checkpoint and heals once without allowing farm" {
+test "altar starts unlit, ignores proximity alone, requires prayer to ignite with fire pillar and heals once" {
     let s = fresh_state()
     build_stage_one(mut s)
     s.phase = PHASE_PLAYING
@@ -8,9 +8,28 @@ test "altar activation saves checkpoint and heals once without allowing farm" {
     s.player.stamina = 20.0
     s.player.x = s.altars[0].x
     s.player.y = s.altars[0].y
+    s.player.mounted = 1
 
-    let ev1 = update_altars(mut s, 1.0 / 60.0)
+    // Starts unlit; proximity alone does NOT ignite
+    assert s.altars[0].activated == 0
+    let ev0 = update_altars(mut s, 1.0 / 60.0, 0)
+    assert (ev0 & EVENT_ALTAR) == 0
+    assert s.altars[0].activated == 0
+    assert s.near_altar_idx == 0
+
+    // Trigger prayer: auto-dismounts and enters ATK_PRAYING
+    let ev_start = update_altars(mut s, 1.0 / 60.0, INPUT_PRAY)
+    assert (ev_start & EVENT_ALTAR) == 0
+    assert s.player.mounted == 0
+    assert s.player.attack_state == ATK_PRAYING
+
+    // Advance prayer duration until pillar of fire ignites altar
+    let ev1: u32 = 0
+    for _ in 0..90 {
+        ev1 = ev1 | update_altars(mut s, 1.0 / 60.0, 0)
+    }
     assert (ev1 & EVENT_ALTAR) != 0
+    assert (ev1 & EVENT_ALTAR_IGNITE_PILLAR) != 0
     assert s.altars[0].activated == 1
     assert s.altars[0].heal_used == 1
     assert s.player.checkpoint_altar == 0
@@ -18,10 +37,12 @@ test "altar activation saves checkpoint and heals once without allowing farm" {
     assert s.player.hp == 40 + ALTAR_HP_HEAL
     assert s.player.stamina == 20.0 + ALTAR_STAMINA_HEAL
     assert s.altar_toast_timer > 0.0
+    assert s.fire_pillar_timer > 0.0
 
+    // No farm on already-lit altar
     s.player.hp = 25
     s.player.stamina = 10.0
-    let ev2 = update_altars(mut s, 1.0 / 60.0)
+    let ev2 = update_altars(mut s, 1.0 / 60.0, INPUT_PRAY)
     assert (ev2 & EVENT_ALTAR) == 0
     assert s.player.hp == 25
     assert s.player.stamina == 10.0
@@ -42,7 +63,10 @@ test "respawn returns David to last activated altar or start" {
 
     s.player.x = s.altars[1].x
     s.player.y = s.altars[1].y
-    let _ = update_altars(mut s, 1.0 / 60.0)
+    let _ = update_altars(mut s, 1.0 / 60.0, INPUT_PRAY)
+    for _ in 0..90 {
+        let _ = update_altars(mut s, 1.0 / 60.0, 0)
+    }
     s.player.x = 6400.0
     s.player.y = PIT_Y + 50.0
     s.player.hp = 10
@@ -140,7 +164,10 @@ test "start_stage fully resets stage one and stage two including checkpoint alta
 
     s.player.x = s.altars[0].x
     s.player.y = GROUND_Y
-    let _ = update_altars(mut s, 0.016)
+    let _ = update_altars(mut s, 0.016, INPUT_PRAY)
+    for _ in 0..90 {
+        let _ = update_altars(mut s, 1.0 / 60.0, 0)
+    }
     assert s.player.checkpoint_altar == 0
     assert s.altars[0].activated == 1
 
@@ -178,7 +205,7 @@ test "start_stage fully resets stage one and stage two including checkpoint alta
     }
     s.player.x = s.altars[0].x
     s.player.y = GROUND_Y
-    let _ = update_altars(mut s, 0.016)
+    let _ = update_altars(mut s, 0.016, 0)
     assert s.player.checkpoint_altar == 0
     s.player.armor = 5
     s.player.hp = 40

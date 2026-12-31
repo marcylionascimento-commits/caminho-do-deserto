@@ -83,7 +83,7 @@ test "mounted combat hits enemies while galloping with staff and anointed stone"
     let ev_sw = step_frame(mut s, 1.0 / 60.0, INPUT_SWITCH_WEAPON)
     assert (ev_sw & EVENT_WEAPON_SWITCH) != 0
     let _ = step_frame(mut s, 1.0 / 60.0, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD)
-    for _ in 0..26 {
+    for _ in 0..30 {
         let _ = step_frame(mut s, 1.0 / 60.0, INPUT_ATTACK_HELD)
     }
     let ev_stone = step_frame(mut s, 1.0 / 60.0, INPUT_ATTACK_RELEASED)

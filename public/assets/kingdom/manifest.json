@@ -9,6 +9,14 @@
       "frameH": 128,
       "pivot": "bottom-center"
     },
+    "david_sling": {
+      "file": "david_sling.png",
+      "cols": 4,
+      "rows": 2,
+      "frameW": 128,
+      "frameH": 128,
+      "pivot": "bottom-center"
+    },
     "david_donkey": {
       "file": "david_donkey.png",
       "cols": 4,
@@ -41,18 +49,18 @@
       "frameH": 128,
       "pivot": "bottom-center"
     },
-    "bear": {
-      "file": "bear.png",
+    "lion": {
+      "file": "lion.png",
       "cols": 4,
       "rows": 1,
       "frameW": 160,
       "frameH": 128,
       "pivot": "bottom-center"
     },
-    "lion": {
-      "file": "lion.png",
+    "bear": {
+      "file": "bear.png",
       "cols": 4,
-      "rows": 1,
+      "rows": 2,
       "frameW": 160,
       "frameH": 128,
       "pivot": "bottom-center"
@@ -106,6 +114,21 @@
       "file": "props/ruin_wall.png",
       "w": 192,
       "h": 192
+    },
+    "altar_fire_0": {
+      "file": "props/altar_fire_0.png",
+      "w": 128,
+      "h": 128
+    },
+    "altar_fire_1": {
+      "file": "props/altar_fire_1.png",
+      "w": 128,
+      "h": 128
+    },
+    "altar_fire_2": {
+      "file": "props/altar_fire_2.png",
+      "w": 128,
+      "h": 128
     },
     "ground_tile": {
       "file": "props/ground_tile.png",

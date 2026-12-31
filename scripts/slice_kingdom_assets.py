@@ -289,6 +289,14 @@ def main():
     save_both(df_sheet, "david_foot.png")
     manifest["sprites"]["david_foot"] = {"file": "david_foot.png", "cols": 4, "rows": 2, "frameW": 128, "frameH": 128, "pivot": "bottom-center"}
 
+    # 1b. David with Sling & Praying pose (2x4 -> 4x2 cells of 128x128, ZERO staff)
+    print("Slicing david_sling...")
+    ds_rgba = remove_background_floodfill(Image.open(RAW_DIR / "david_sling.jpg"), tol=44, protect_warm_glow=True, decon_passes=2, clear_enclosed_white=True)
+    ds_rows = row_ink_bands(ds_rgba, 2)
+    ds_sheet = build_grid_sheet(ds_rgba, [0, 1], 4, 128, 128, 112, ds_rows)
+    save_both(ds_sheet, "david_sling.png")
+    manifest["sprites"]["david_sling"] = {"file": "david_sling.png", "cols": 4, "rows": 2, "frameW": 128, "frameH": 128, "pivot": "bottom-center"}
+
     # 2. David on Donkey (2x4 -> 4x2 cells of 160x160)
     print("Slicing david_donkey...")
     dd_rgba = remove_background_floodfill(Image.open(RAW_DIR / "david_donkey.jpg"), tol=44, protect_warm_glow=True, decon_passes=2)
@@ -306,14 +314,20 @@ def main():
         save_both(sh, f"{name}.png")
         manifest["sprites"][name] = {"file": f"{name}.png", "cols": 4, "rows": 1, "frameW": 128, "frameH": 128, "pivot": "bottom-center"}
 
-    # 4. Beasts (2x4 -> bear, lion, each 4x1 of 160x128)
+    # 4. Beasts: Lion from beasts.jpg (4x1) + upgraded Quadruped Bear from bear_walk.jpg (4x2)
     print("Slicing beasts...")
     be_rgba = remove_background_floodfill(Image.open(RAW_DIR / "beasts.jpg"), tol=42, protect_warm_glow=False, decon_passes=2)
     be_rows = row_ink_bands(be_rgba, 2)
-    for row_idx, name in [(0, "bear"), (1, "lion")]:
-        sh = build_grid_sheet(be_rgba, [row_idx], 4, 160, 128, 112, be_rows)
-        save_both(sh, f"{name}.png")
-        manifest["sprites"][name] = {"file": f"{name}.png", "cols": 4, "rows": 1, "frameW": 160, "frameH": 128, "pivot": "bottom-center"}
+    lion_sh = build_grid_sheet(be_rgba, [1], 4, 160, 128, 112, be_rows)
+    save_both(lion_sh, "lion.png")
+    manifest["sprites"]["lion"] = {"file": "lion.png", "cols": 4, "rows": 1, "frameW": 160, "frameH": 128, "pivot": "bottom-center"}
+
+    print("Slicing bear_walk (4x2 quadruped)...")
+    bw_rgba = remove_background_floodfill(Image.open(RAW_DIR / "bear_walk.jpg"), tol=42, protect_warm_glow=False, decon_passes=2)
+    bw_rows = row_ink_bands(bw_rgba, 2)
+    bear_sh = build_grid_sheet(bw_rgba, [0, 1], 4, 160, 128, 112, bw_rows)
+    save_both(bear_sh, "bear.png")
+    manifest["sprites"]["bear"] = {"file": "bear.png", "cols": 4, "rows": 2, "frameW": 160, "frameH": 128, "pivot": "bottom-center"}
 
     # 5. Goliath (2x4 -> 4x2 cells of 224x224)
     print("Slicing goliath...")
@@ -337,13 +351,13 @@ def main():
         (1, 2, "altar_lit_1", 192, 224, 214),
         (1, 3, "ruin_wall", 192, 192, 172),
     ]
+    saved_props = {}
     for r, c, name, cw, ch, tmax in prop_specs:
         y0, y1 = ep_rows[r]
         cols = col_valley_cuts(ep_rgba, y0, y1, 4)
         x0, x1 = cols[c]
         cell = ep_rgba.crop((x0, y0, x1, y1))
         if name in ("olive_1", "olive_2"):
-            # Clear tiny pure-white sky holes inside foliage clusters
             cp = cell.load()
             for yy in range(cell.size[1]):
                 for xx in range(cell.size[0]):
@@ -352,7 +366,41 @@ def main():
                         cp[xx, yy] = (rr, gg, bb, 0)
         frame = fit_bottom_center(cell, cw, ch, tmax)
         save_both(frame, f"props/{name}.png")
+        saved_props[name] = frame
         manifest["props"][name] = {"file": f"props/{name}.png", "w": cw, "h": ch}
+
+    # 6b. Flame-only transparent sprites for static-base altar (ZERO stone pixels!)
+    def extract_flame_only(src_img):
+        rgba = src_img.convert("RGBA")
+        w, h = rgba.size
+        out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        sp = rgba.load()
+        op = out.load()
+        # Keep strictly the flame plume above the altar top slab & rear horns
+        for y in range(min(h, 94)):
+            for x in range(w):
+                r, g, b, a = sp[x, y]
+                if a == 0:
+                    continue
+                if x < 54 or x > w - 54:
+                    continue
+                # Fire/ember saturation: exclude muted beige stone horns near the bottom corners
+                if y >= 78 and (x < 68 or x > w - 68):
+                    continue
+                is_fire = (r >= 210 and (r - b) >= 48) or (r >= 242 and g >= 210 and b >= 110 and (r - b) >= 28)
+                is_outer_glow = (r >= 244 and g >= 224 and b >= 186 and (r - b) >= 18 and y < 86)
+                if is_fire or is_outer_glow:
+                    op[x, y] = (r, g, b, a)
+        return fit_bottom_center(out, 128, 128, 114, pad_bottom=2, pad_side=4)
+
+    fire_0 = extract_flame_only(saved_props["altar_lit_0"])
+    fire_1 = extract_flame_only(saved_props["altar_lit_1"])
+    fire_2_base = fire_0.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    fire_2_stretch = fire_2_base.resize((128, 130), Image.Resampling.NEAREST).crop((0, 2, 128, 130))
+    fire_2 = fit_bottom_center(fire_2_stretch, 128, 128, 114, pad_bottom=2, pad_side=4)
+    for fname, fimg in [("altar_fire_0", fire_0), ("altar_fire_1", fire_1), ("altar_fire_2", fire_2)]:
+        save_both(fimg, f"props/{fname}.png")
+        manifest["props"][fname] = {"file": f"props/{fname}.png", "w": 128, "h": 128}
 
     # 7. Ground tiles & pickups (3 horizontal bands)
     print("Slicing ground_pickups...")
@@ -383,40 +431,39 @@ def main():
     (OUT_PUBLIC / "manifest.json").write_text(manifest_text, encoding="utf-8")
 
     # Build dark-background visual contact sheet for instant QA inspection
-    cs = Image.new("RGBA", (1280, 960), (35, 22, 42, 255))
+    cs = Image.new("RGBA", (1440, 1080), (35, 22, 42, 255))
     draw = ImageDraw.Draw(cs)
     placements = [
-        (df_sheet.resize((448, 224), Image.Resampling.NEAREST), 16, 16, "david_foot (4x2)"),
-        (dd_sheet.resize((448, 224), Image.Resampling.NEAREST), 480, 16, "david_donkey (4x2)"),
-        (go_sheet.resize((320, 160), Image.Resampling.NEAREST), 944, 16, "goliath (4x2)"),
-        (Image.open(OUT_WEB / "spearman.png").resize((384, 96), Image.Resampling.NEAREST), 16, 260, "spearman"),
-        (Image.open(OUT_WEB / "shield_guard.png").resize((384, 96), Image.Resampling.NEAREST), 420, 260, "shield_guard"),
-        (Image.open(OUT_WEB / "archer.png").resize((384, 96), Image.Resampling.NEAREST), 824, 260, "archer"),
-        (Image.open(OUT_WEB / "bear.png").resize((460, 92), Image.Resampling.NEAREST), 16, 384, "bear"),
-        (Image.open(OUT_WEB / "lion.png").resize((460, 92), Image.Resampling.NEAREST), 500, 384, "lion"),
+        (df_sheet.resize((384, 192), Image.Resampling.NEAREST), 16, 18, "david_foot (4x2)"),
+        (ds_sheet.resize((384, 192), Image.Resampling.NEAREST), 416, 18, "david_sling (4x2)"),
+        (dd_sheet.resize((384, 192), Image.Resampling.NEAREST), 816, 18, "david_donkey (4x2)"),
+        (go_sheet.resize((224, 112), Image.Resampling.NEAREST), 1208, 18, "goliath (4x2)"),
+        (bear_sh.resize((480, 192), Image.Resampling.NEAREST), 16, 234, "bear_walk (4x2)"),
+        (lion_sh.resize((460, 92), Image.Resampling.NEAREST), 520, 234, "lion (4x1)"),
+        (Image.open(OUT_WEB / "spearman.png").resize((360, 90), Image.Resampling.NEAREST), 520, 344, "spearman"),
+        (Image.open(OUT_WEB / "shield_guard.png").resize((360, 90), Image.Resampling.NEAREST), 900, 344, "shield_guard"),
+        (Image.open(OUT_WEB / "archer.png").resize((360, 90), Image.Resampling.NEAREST), 1020, 234, "archer"),
     ]
     for im, x, y, label in placements:
         cs.alpha_composite(im, (x, y))
-        draw.text((x, y - 12), label, fill=(255, 220, 140, 255))
+        draw.text((x, y - 13), label, fill=(255, 220, 140, 255))
 
-    # Row of props
     px_cursor = 16
-    for name in ["olive_1", "olive_2", "tent_israel", "tent_philistine", "altar_unlit", "altar_lit_0", "altar_lit_1", "ruin_wall"]:
-        pim = Image.open(OUT_WEB / f"props/{name}.png").resize((132, 140), Image.Resampling.NEAREST)
-        cs.alpha_composite(pim, (px_cursor, 520))
-        draw.text((px_cursor, 506), name, fill=(255, 220, 140, 255))
+    for name in ["olive_1", "olive_2", "tent_israel", "tent_philistine", "altar_unlit", "altar_fire_0", "altar_fire_1", "altar_fire_2", "ruin_wall"]:
+        pim = Image.open(OUT_WEB / f"props/{name}.png").resize((120, 128), Image.Resampling.NEAREST)
+        cs.alpha_composite(pim, (px_cursor, 480))
+        draw.text((px_cursor, 466), name, fill=(255, 220, 140, 255))
         px_cursor += 152
 
-    # Strips & icons
     gt = ground_strip.resize((600, 64), Image.Resampling.NEAREST)
     lt = ledge_strip.resize((600, 48), Image.Resampling.NEAREST)
-    cs.alpha_composite(gt, (16, 700))
-    cs.alpha_composite(lt, (640, 708))
+    cs.alpha_composite(gt, (16, 660))
+    cs.alpha_composite(lt, (640, 668))
     ix = 16
     for name in icon_names:
         iim = Image.open(OUT_WEB / f"props/{name}.png").resize((96, 96), Image.Resampling.NEAREST)
-        cs.alpha_composite(iim, (ix, 800))
-        draw.text((ix, 786), name, fill=(255, 220, 140, 255))
+        cs.alpha_composite(iim, (ix, 760))
+        draw.text((ix, 746), name, fill=(255, 220, 140, 255))
         ix += 140
 
     cs_path = SCRATCH_DIR / "kingdom_contact_sheet.png"

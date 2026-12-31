@@ -1,8 +1,11 @@
 // Entry point for the Kingdom-inspired HD-2D Sandbox (Blood WASM -> Three.js 2.5D).
+// Locked to 30 FPS rendering with fixed-timestep 60 Hz Blood physics accumulator.
 
 import {
   BloodWasmBridge,
   GROUND_Y,
+  WEAPON_SLING,
+  ATK_PRAYING,
   INPUT_LEFT,
   INPUT_RIGHT,
   INPUT_JUMP_HELD,
@@ -10,17 +13,43 @@ import {
   INPUT_ATTACK_HELD,
   INPUT_ATTACK_PRESSED,
   INPUT_ATTACK_RELEASED,
+  INPUT_SWITCH_WEAPON,
+  INPUT_SPECIAL,
+  INPUT_PRAY,
+  EVENT_JUMP,
+  EVENT_LAND,
+  EVENT_SLASH,
+  EVENT_SLING,
+  EVENT_ANOINTED_STONE,
+  EVENT_CHARGE_READY,
   EVENT_SPECIAL,
+  EVENT_SPECIAL_FAIL,
   EVENT_HIT_ENEMY,
+  EVENT_ENEMY_KO,
+  EVENT_BLOCKED,
+  EVENT_BOSS_STUN,
   EVENT_BOSS_SLAM,
+  EVENT_BOSS_PHASE,
+  EVENT_SPEAR_EMBED,
+  EVENT_BOSS_KNEEL,
+  EVENT_SWORD_UNLOCK,
   EVENT_PLAYER_HIT,
   EVENT_ALTAR,
+  EVENT_ALTAR_IGNITE_PILLAR,
+  EVENT_WEAPON_SWITCH,
+  EVENT_WATER,
+  EVENT_ARMOR_PICKUP,
+  EVENT_SMOOTH_STONE,
   ENEMY_BEAR,
   ENEMY_LION,
   ENEMY_GOLIATH,
 } from './blood_bridge.js';
 import { KingdomScene25D } from './scene_25d.js';
 import { KingdomSpriteAtlas } from './kingdom_atlas.js';
+
+const FRAME_INTERVAL_MS = 1000 / 30;
+const FIXED_DT = 1 / 60;
+const MAX_SUBSTEPS = 4;
 
 const dom = {
   stage: document.getElementById('sb-stage'),
@@ -33,6 +62,7 @@ const dom = {
   barArmor: document.getElementById('sb-bar-armor'),
   barWater: document.getElementById('sb-bar-water'),
   barAnoint: document.getElementById('sb-bar-anoint'),
+  trackAnoint: document.getElementById('sb-track-anoint'),
   toast: document.getElementById('sb-toast'),
   actionsMenu: document.getElementById('sb-actions-menu'),
   btnDrawer: document.getElementById('sb-btn-drawer'),
@@ -40,6 +70,7 @@ const dom = {
   btnFsMobile: document.getElementById('sb-btn-fs-mobile'),
   btnPauseMobile: document.getElementById('sb-btn-pause-mobile'),
   rotatePill: document.getElementById('sb-rotate-pill'),
+  btnWeapon: document.getElementById('sb-btn-weapon'),
   btnMount: document.getElementById('sb-btn-mount'),
   btnBear: document.getElementById('sb-btn-bear'),
   btnLion: document.getElementById('sb-btn-lion'),
@@ -57,18 +88,25 @@ const dom = {
   touchJump: document.getElementById('sb-touch-jump'),
   touchSpecial: document.getElementById('sb-touch-special'),
   touchMount: document.getElementById('sb-touch-mount'),
+  touchWeapon: document.getElementById('sb-touch-weapon'),
+  touchPray: document.getElementById('sb-touch-pray'),
 };
 
 const bridge = new BloodWasmBridge();
+const audio = window.CaminhoDeserto?.DesertAudio ? new window.CaminhoDeserto.DesertAudio() : null;
 let scene25d = null;
 let paused = false;
 let toastTimer = 0;
+let insufficientTimer = 0;
 
 const keys = new Set();
 const touchHeld = { left: false, right: false, jump: false, attack: false };
 let pendingJump = false;
 let pendingAtkPress = false;
 let pendingAtkRelease = false;
+let pendingSwitchWeapon = false;
+let pendingSpecial = false;
+let pendingPray = false;
 
 function setPreloader(pct, msg) {
   if (dom.preFill) dom.preFill.style.width = `${pct}%`;
@@ -82,6 +120,14 @@ function showToast(msg, dur = 1.9) {
   toastTimer = dur;
 }
 
+function flashInsufficientAnoint() {
+  insufficientTimer = 0.45;
+  dom.trackAnoint?.classList.add('is-insufficient');
+  dom.barAnoint?.classList.add('is-insufficient');
+  audio?.playBlocked?.();
+  showToast('Unção/Água insuficiente', 1.25);
+}
+
 function setDrawerOpen(open) {
   if (!dom.actionsMenu || !dom.btnDrawer) return;
   dom.actionsMenu.classList.toggle('is-drawer-open', open);
@@ -90,6 +136,8 @@ function setDrawerOpen(open) {
 }
 
 function clearInputs() {
+  const wasAttacking =
+    touchHeld.attack || keys.has('KeyE') || keys.has('KeyJ') || keys.has('KeyZ');
   keys.clear();
   touchHeld.left = false;
   touchHeld.right = false;
@@ -97,7 +145,10 @@ function clearInputs() {
   touchHeld.attack = false;
   pendingJump = false;
   pendingAtkPress = false;
-  pendingAtkRelease = false;
+  pendingAtkRelease = wasAttacking;
+  pendingSwitchWeapon = false;
+  pendingSpecial = false;
+  pendingPray = false;
   dom.touchLeft?.classList.remove('is-pressed');
   dom.touchRight?.classList.remove('is-pressed');
   dom.touchJump?.classList.remove('is-pressed');
@@ -113,10 +164,13 @@ function setPaused(next) {
   }
   dom.btnPause?.classList.toggle('is-active', paused);
   dom.btnPauseMobile?.classList.toggle('is-active', paused);
+  audio?.setPaused?.(paused || document.hidden);
   if (paused) clearInputs();
 }
 
 let lastMountedState = null;
+let lastWeaponName = null;
+let lastNearAltar = false;
 
 function syncMountButtons(mounted) {
   const isMounted = Boolean(mounted);
@@ -133,8 +187,32 @@ function syncMountButtons(mounted) {
   }
 }
 
+function syncWeaponButtons(weaponName) {
+  if (lastWeaponName === weaponName) return;
+  lastWeaponName = weaponName;
+  const label = weaponName === 'SLING' ? 'Funda' : weaponName === 'SWORD' ? 'Espada' : 'Cajado';
+  const isSling = weaponName === 'SLING';
+  if (dom.btnWeapon) {
+    dom.btnWeapon.textContent = `${label} (Q)`;
+    dom.btnWeapon.classList.toggle('is-active', isSling);
+  }
+  if (dom.touchWeapon) {
+    dom.touchWeapon.classList.toggle('is-active', isSling);
+    const tag = dom.touchWeapon.querySelector('.hd-touch-tag');
+    if (tag) tag.textContent = label;
+  }
+}
+
+function syncPrayButton(nearAltar) {
+  const show = Boolean(nearAltar);
+  if (lastNearAltar === show) return;
+  lastNearAltar = show;
+  if (dom.touchPray) dom.touchPray.hidden = !show;
+}
+
 function toggleMount() {
   if (!bridge.exports || paused) return;
+  audio?.unlock?.();
   bridge.toggleMount();
   const snap = bridge.getSnapshot();
   syncMountButtons(snap.player.mounted);
@@ -143,6 +221,7 @@ function toggleMount() {
 
 function spawnEnemyNearPlayer(kind, label, offsetX = 290) {
   if (!bridge.exports || paused) return;
+  audio?.unlock?.();
   const snap = bridge.getSnapshot();
   const spawnX = Math.min(2280, Math.max(120, snap.player.x + offsetX));
   const slot = bridge.spawnEnemy(kind, spawnX, GROUND_Y);
@@ -151,17 +230,6 @@ function spawnEnemyNearPlayer(kind, label, offsetX = 290) {
     if (kind === ENEMY_GOLIATH && scene25d) scene25d.triggerShake(0.32);
   }
   setDrawerOpen(false);
-}
-
-function castSpecialWave() {
-  if (!bridge.exports || paused) return;
-  const ev = bridge.castSpecial();
-  if (ev & EVENT_SPECIAL) {
-    showToast('Corte da Unção!');
-    if (scene25d) scene25d.triggerShake(0.24);
-  } else {
-    showToast('Água/Stamina insuficiente');
-  }
 }
 
 function toggleDebug() {
@@ -174,8 +242,13 @@ function toggleDebug() {
 function restartSandbox() {
   if (!bridge.exports) return;
   bridge.startSandbox();
-  if (scene25d) scene25d.builtLevelKey = '';
+  if (scene25d) scene25d.clearEffects();
+  lastMountedState = null;
+  lastWeaponName = null;
+  lastNearAltar = false;
   syncMountButtons(false);
+  syncWeaponButtons('STAFF');
+  syncPrayButton(false);
   setPaused(false);
   showToast('Sandbox reiniciada');
 }
@@ -206,19 +279,84 @@ function toggleFullscreenLandscape() {
   }
 }
 
-function buildInputMask() {
+function buildInputMask(includeOneShots) {
   let mask = 0;
   if (keys.has('ArrowLeft') || keys.has('KeyA') || touchHeld.left) mask |= INPUT_LEFT;
   if (keys.has('ArrowRight') || keys.has('KeyD') || touchHeld.right) mask |= INPUT_RIGHT;
   if (keys.has('Space') || keys.has('ArrowUp') || keys.has('KeyW') || touchHeld.jump) mask |= INPUT_JUMP_HELD;
   if (keys.has('KeyE') || keys.has('KeyJ') || keys.has('KeyZ') || touchHeld.attack) mask |= INPUT_ATTACK_HELD;
-  if (pendingJump) mask |= INPUT_JUMP_PRESSED;
-  if (pendingAtkPress) mask |= INPUT_ATTACK_PRESSED;
-  if (pendingAtkRelease) mask |= INPUT_ATTACK_RELEASED;
-  pendingJump = false;
-  pendingAtkPress = false;
-  pendingAtkRelease = false;
+  if (includeOneShots) {
+    if (pendingJump) mask |= INPUT_JUMP_PRESSED;
+    if (pendingAtkPress) mask |= INPUT_ATTACK_PRESSED;
+    if (pendingAtkRelease) mask |= INPUT_ATTACK_RELEASED;
+    if (pendingSwitchWeapon) mask |= INPUT_SWITCH_WEAPON;
+    if (pendingSpecial) mask |= INPUT_SPECIAL;
+    if (pendingPray) mask |= INPUT_PRAY;
+    pendingJump = false;
+    pendingAtkPress = false;
+    pendingAtkRelease = false;
+    pendingSwitchWeapon = false;
+    pendingSpecial = false;
+    pendingPray = false;
+  }
   return mask;
+}
+
+function handleEvents(events, snap) {
+  if (snap.lastDamage && snap.lastDamage.flags !== 0 && scene25d) {
+    const ld = snap.lastDamage;
+    if (ld.flags === 3) {
+      scene25d.spawnFloatingText(ld.x, ld.y, '0 · BLOQUEADO', '#d8e4f0');
+    } else if (ld.flags === 2) {
+      scene25d.spawnFloatingText(ld.x, ld.y, `-${ld.value}!`, '#ffe66d');
+    } else if (ld.flags === 1) {
+      scene25d.spawnFloatingText(ld.x, ld.y, `-${ld.value}`, '#ff9f68');
+    }
+  }
+
+  if (!events) return;
+  const p = snap.player;
+  if (events & EVENT_JUMP) { audio?.playJump?.(); scene25d?.spawnDust(p.x, p.y, p.facing, p.mounted === 1); }
+  if (events & EVENT_LAND) { audio?.playLand?.(); scene25d?.spawnDust(p.x, p.y, 0, p.mounted === 1); }
+  if (events & EVENT_SLASH) audio?.playSlash?.();
+  if (events & EVENT_SLING) audio?.playSling?.();
+  if (events & EVENT_ANOINTED_STONE) { audio?.playAnointedStone?.(); scene25d?.triggerShake(0.16); showToast('Pedra Poderosa!', 1.2); }
+  if (events & EVENT_CHARGE_READY) { audio?.playChargeReady?.(); scene25d?.spawnSparks(p.x, p.y - 36, '#fff29c'); }
+  if (events & EVENT_SPECIAL) { audio?.playSpecial?.(); scene25d?.triggerShake(0.24); showToast('Corte da Unção!', 1.4); }
+  if (events & EVENT_SPECIAL_FAIL) flashInsufficientAnoint();
+  if (events & EVENT_WEAPON_SWITCH) {
+    audio?.playWeaponSwitch?.();
+    const wName = p.equipped_weapon === 'SLING' ? 'Funda' : p.equipped_weapon === 'SWORD' ? 'Espada' : 'Cajado';
+    showToast(`Arma: ${wName}`, 1.2);
+  }
+  if (events & EVENT_BLOCKED) { audio?.playBlocked?.(); scene25d?.spawnSparks(p.x + p.facing * 42, p.y - 34, '#d8e3ec'); }
+  if (events & EVENT_HIT_ENEMY) { audio?.playHitEnemy?.(); scene25d?.spawnSparks(p.x + p.facing * 44, p.y - 30, '#ffe082'); scene25d?.triggerShake(0.14); }
+  if (events & EVENT_ENEMY_KO) { audio?.playEnemyKo?.(); scene25d?.triggerShake(0.22); }
+  if (events & EVENT_PLAYER_HIT) { audio?.playPlayerHit?.(); scene25d?.triggerShake(0.24); }
+  if (events & EVENT_WATER) { audio?.playWater?.(); scene25d?.spawnWaterBurst(p.x, p.y - 26); }
+  if (events & EVENT_ARMOR_PICKUP) { audio?.playArmorPickup?.(); scene25d?.spawnArmorBurst(p.x, p.y - 26); showToast('Proteção restaurada', 1.4); }
+  if (events & EVENT_SMOOTH_STONE) { audio?.playSmoothStone?.(); scene25d?.spawnSmoothStoneBurst(p.x, p.y - 26); }
+  if (events & EVENT_BOSS_SLAM) { audio?.playBossSlam?.(); scene25d?.triggerShake(0.32); }
+  if (events & EVENT_BOSS_STUN) {
+    audio?.playBossStun?.();
+    scene25d?.triggerShake(0.36);
+    scene25d?.spawnFloatingText(snap.lastDamage.x || p.x + 120, (snap.lastDamage.y || GROUND_Y - 96) - 18, 'ATORDOADO!', '#fff27a');
+    showToast('Golias Atordoado! Ataque agora!', 2.2);
+  }
+  if (events & EVENT_BOSS_PHASE) { audio?.playBossPhase?.(); scene25d?.triggerShake(0.35); showToast(`Golias · Fase ${snap.bossPhase}`, 1.9); }
+  if (events & EVENT_SPEAR_EMBED) { audio?.playSpearEmbed?.(); showToast('Lança cravada no chão!', 1.7); }
+  if (events & EVENT_BOSS_KNEEL) { audio?.playBossKneel?.(); scene25d?.triggerShake(0.4); showToast('Golpe final!', 2.5); }
+  if (events & EVENT_SWORD_UNLOCK) { audio?.playSwordUnlock?.(); showToast('Espada Conquistada!', 2.5); }
+  if (events & EVENT_ALTAR_IGNITE_PILLAR) {
+    audio?.playAltar?.();
+    scene25d?.triggerShake(0.42);
+    scene25d?.spawnAltarBurst(snap.firePillarX || p.x, GROUND_Y);
+    showToast('Fogo do Céu · Altar Aceso!', 2.6);
+  } else if (events & EVENT_ALTAR) {
+    audio?.playAltar?.();
+    scene25d?.spawnAltarBurst(p.x, p.y);
+    showToast('Altar Ativado · Vida & Água restauradas', 2.2);
+  }
 }
 
 function updateHud(snap) {
@@ -231,6 +369,8 @@ function updateHud(snap) {
     dom.barAnoint.style.width = `${Math.max(0, Math.min(100, anointPct))}%`;
   }
   syncMountButtons(p.mounted);
+  syncWeaponButtons(p.equipped_weapon);
+  syncPrayButton(snap.nearAltarIdx >= 0 && p.attackState !== ATK_PRAYING && !paused);
 }
 
 function bindTouchButton(el, onDown, onUp = null) {
@@ -238,6 +378,7 @@ function bindTouchButton(el, onDown, onUp = null) {
   el.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
+    audio?.unlock?.();
     el.classList.add('is-pressed');
     if (el.setPointerCapture) {
       try { el.setPointerCapture(ev.pointerId); } catch (_) {}
@@ -268,6 +409,7 @@ function bindTouchDpad() {
   dom.touchDpad.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
+    audio?.unlock?.();
     if (paused) return;
     if (dom.touchDpad.setPointerCapture) {
       try { dom.touchDpad.setPointerCapture(ev.pointerId); } catch (_) {}
@@ -320,12 +462,29 @@ function bindEvents() {
     }
     if (paused) return;
 
+    audio?.unlock?.();
     if (ev.code === 'KeyM' || k === 'm') {
       toggleMount();
       return;
     }
     if (ev.code === 'KeyC' || k === 'c') {
-      castSpecialWave();
+      pendingSpecial = true;
+      return;
+    }
+    if (ev.code === 'KeyF' || k === 'f') {
+      pendingPray = true;
+      return;
+    }
+    if (ev.code === 'KeyQ' || k === 'q') {
+      pendingSwitchWeapon = true;
+      return;
+    }
+    if (ev.code === 'Digit1' && bridge.snapshot?.player.weaponKind === WEAPON_SLING) {
+      pendingSwitchWeapon = true;
+      return;
+    }
+    if (ev.code === 'Digit2' && bridge.snapshot?.player.weaponKind !== WEAPON_SLING) {
+      pendingSwitchWeapon = true;
       return;
     }
 
@@ -345,6 +504,7 @@ function bindEvents() {
     }
   });
 
+  window.addEventListener('blur', clearInputs);
   window.addEventListener('resize', () => {
     resizeScene();
     syncTouchVisibility();
@@ -363,9 +523,9 @@ function bindEvents() {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) clearInputs();
+    audio?.setPaused?.(document.hidden || paused);
   });
 
-  // Close mobile drawer when tapping outside
   document.addEventListener('pointerdown', (ev) => {
     if (!dom.actionsMenu?.classList.contains('is-drawer-open')) return;
     if (dom.actionsMenu.contains(ev.target) || dom.btnDrawer?.contains(ev.target)) return;
@@ -376,25 +536,64 @@ function bindEvents() {
     ev.stopPropagation();
     const isOpen = dom.actionsMenu?.classList.contains('is-drawer-open');
     setDrawerOpen(!isOpen);
+    ev.currentTarget?.blur?.();
   });
 
-  dom.btnMount?.addEventListener('click', () => {
+  dom.btnWeapon?.addEventListener('click', (ev) => {
+    if (!paused) pendingSwitchWeapon = true;
+    setDrawerOpen(false);
+    ev.currentTarget?.blur?.();
+  });
+  dom.btnMount?.addEventListener('click', (ev) => {
     toggleMount();
     setDrawerOpen(false);
+    ev.currentTarget?.blur?.();
   });
-  dom.btnBear?.addEventListener('click', () => spawnEnemyNearPlayer(ENEMY_BEAR, 'Urso Sírio', 280));
-  dom.btnLion?.addEventListener('click', () => spawnEnemyNearPlayer(ENEMY_LION, 'Leão de Judá', 300));
-  dom.btnGoliath?.addEventListener('click', () => spawnEnemyNearPlayer(ENEMY_GOLIATH, 'Golias de Gate', 360));
-  dom.btnDebug?.addEventListener('click', toggleDebug);
-  dom.btnFs?.addEventListener('click', toggleFullscreenLandscape);
-  dom.btnFsMobile?.addEventListener('click', toggleFullscreenLandscape);
-  dom.rotatePill?.addEventListener('click', toggleFullscreenLandscape);
-  dom.btnPause?.addEventListener('click', () => setPaused(!paused));
-  dom.btnPauseMobile?.addEventListener('click', () => setPaused(!paused));
-  dom.btnResume?.addEventListener('click', () => setPaused(false));
-  dom.btnRestart?.addEventListener('click', restartSandbox);
+  dom.btnBear?.addEventListener('click', (ev) => {
+    spawnEnemyNearPlayer(ENEMY_BEAR, 'Urso Sírio', 280);
+    ev.currentTarget?.blur?.();
+  });
+  dom.btnLion?.addEventListener('click', (ev) => {
+    spawnEnemyNearPlayer(ENEMY_LION, 'Leão de Judá', 300);
+    ev.currentTarget?.blur?.();
+  });
+  dom.btnGoliath?.addEventListener('click', (ev) => {
+    spawnEnemyNearPlayer(ENEMY_GOLIATH, 'Golias de Gate', 360);
+    ev.currentTarget?.blur?.();
+  });
+  dom.btnDebug?.addEventListener('click', (ev) => {
+    toggleDebug();
+    ev.currentTarget?.blur?.();
+  });
+  dom.btnFs?.addEventListener('click', (ev) => {
+    toggleFullscreenLandscape();
+    ev.currentTarget?.blur?.();
+  });
+  dom.btnFsMobile?.addEventListener('click', (ev) => {
+    toggleFullscreenLandscape();
+    ev.currentTarget?.blur?.();
+  });
+  dom.rotatePill?.addEventListener('click', (ev) => {
+    toggleFullscreenLandscape();
+    ev.currentTarget?.blur?.();
+  });
+  dom.btnPause?.addEventListener('click', (ev) => {
+    setPaused(!paused);
+    ev.currentTarget?.blur?.();
+  });
+  dom.btnPauseMobile?.addEventListener('click', (ev) => {
+    setPaused(!paused);
+    ev.currentTarget?.blur?.();
+  });
+  dom.btnResume?.addEventListener('click', (ev) => {
+    setPaused(false);
+    ev.currentTarget?.blur?.();
+  });
+  dom.btnRestart?.addEventListener('click', (ev) => {
+    restartSandbox();
+    ev.currentTarget?.blur?.();
+  });
 
-  // Smartphone touch controls
   bindTouchDpad();
   bindTouchButton(
     dom.touchJump,
@@ -417,15 +616,23 @@ function bindEvents() {
       pendingAtkRelease = true;
     }
   );
-  bindTouchButton(dom.touchSpecial, () => castSpecialWave());
+  bindTouchButton(dom.touchSpecial, () => {
+    if (!paused) pendingSpecial = true;
+  });
+  bindTouchButton(dom.touchWeapon, () => {
+    if (!paused) pendingSwitchWeapon = true;
+  });
   bindTouchButton(dom.touchMount, () => toggleMount());
+  bindTouchButton(dom.touchPray, () => {
+    if (!paused) pendingPray = true;
+  });
 }
 
 async function boot() {
   try {
     setPreloader(15, 'Inicializando motor Blood (WASM)...');
     const inlineB64 = window.CaminhoDeserto?.WASM_B64 || null;
-    await bridge.init('game.wasm?v=0.4.2-4448', inlineB64);
+    await bridge.init('game.wasm?v=0.7.0-4512', inlineB64);
 
     setPreloader(30, 'Carregando sprites HD-2D (Hi-Bit Pixel Art)...');
     const kingdomAtlas = new KingdomSpriteAtlas('assets/kingdom');
@@ -455,42 +662,58 @@ async function boot() {
     setPreloader(100, 'Pronto!');
     requestAnimationFrame(() => dom.preloader?.classList.add('is-hidden'));
 
-    let lastTime = performance.now();
+    let lastRenderMs = performance.now();
+    let simAccum = 0;
     let renderTime = 0;
     let fpsAccum = 0;
     let fpsFrames = 0;
-    let displayFps = 60;
+    let displayFps = 30;
 
     function tick(now) {
-      const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
+      requestAnimationFrame(tick);
+      const elapsed = now - lastRenderMs;
+      if (elapsed < FRAME_INTERVAL_MS - 1.5) {
+        return;
+      }
+      // Phase-compensated frame lock at 30 FPS
+      const frameDt = Math.min(0.1, Math.max(0.001, elapsed / 1000));
+      lastRenderMs = now - Math.min(FRAME_INTERVAL_MS, Math.max(0, elapsed - FRAME_INTERVAL_MS));
 
-      fpsAccum += rawDt;
+      fpsAccum += frameDt;
       fpsFrames += 1;
-      if (fpsAccum >= 0.4) {
+      if (fpsAccum >= 0.5) {
         displayFps = Math.round(fpsFrames / fpsAccum);
         fpsAccum = 0;
         fpsFrames = 0;
       }
 
       if (!paused) {
-        renderTime += rawDt;
-        const events = bridge.step(rawDt, buildInputMask());
-        if (events & EVENT_HIT_ENEMY) scene25d.triggerShake(0.14);
-        if (events & EVENT_PLAYER_HIT) scene25d.triggerShake(0.24);
-        if (events & EVENT_BOSS_SLAM) scene25d.triggerShake(0.35);
-        if (events & EVENT_ALTAR) showToast('Altar Ativado · Vida & Água restauradas');
+        renderTime += frameDt;
+        simAccum = Math.min(FIXED_DT * MAX_SUBSTEPS, simAccum + frameDt);
+        let firstSubstep = true;
+        while (simAccum >= FIXED_DT - 0.0001) {
+          const ev = bridge.step(FIXED_DT, buildInputMask(firstSubstep));
+          firstSubstep = false;
+          simAccum -= FIXED_DT;
+          handleEvents(ev, bridge.snapshot);
+        }
 
         if (toastTimer > 0) {
-          toastTimer -= rawDt;
+          toastTimer -= frameDt;
           if (toastTimer <= 0) dom.toast?.classList.remove('is-visible');
+        }
+        if (insufficientTimer > 0) {
+          insufficientTimer -= frameDt;
+          if (insufficientTimer <= 0) {
+            dom.trackAnoint?.classList.remove('is-insufficient');
+            dom.barAnoint?.classList.remove('is-insufficient');
+          }
         }
       }
 
-      const snap = bridge.getSnapshot();
+      const snap = bridge.snapshot || bridge.getSnapshot();
       updateHud(snap);
-      scene25d.render(snap, renderTime, paused ? 0 : rawDt, displayFps);
-      requestAnimationFrame(tick);
+      scene25d.render(snap, renderTime, paused ? 0 : frameDt, displayFps);
     }
 
     requestAnimationFrame(tick);

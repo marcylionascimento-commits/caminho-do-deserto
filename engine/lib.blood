@@ -177,6 +177,7 @@ pub fn step_frame(mut s: GameState, raw_dt: f32, input_flags: u32) -> u32 {
     }
 
     s.elapsed_time = s.elapsed_time + dt
+    s.last_damage_flags = 0
 
     let ev_player = update_player(mut s, dt, input_flags)
     let ev_sword = check_sword_hits(mut s)
@@ -184,7 +185,7 @@ pub fn step_frame(mut s: GameState, raw_dt: f32, input_flags: u32) -> u32 {
     let ev_enemies = update_enemies(mut s, dt)
     let ev_hazards = check_hazards(mut s)
     let ev_waters = collect_waters(mut s)
-    let ev_altars = update_altars(mut s, dt)
+    let ev_altars = update_altars(mut s, dt, input_flags)
     let ev_camel = update_oasis_and_camel(mut s, dt, input_flags)
     let ev_victory = check_victory(mut s)
 
@@ -233,8 +234,8 @@ pub fn game_cast_special(mut s: GameState) -> u32 {
     cast_anointing_wave(mut s)
 }
 
-test "game_state_size matches 4448-byte ABI and hitstop pauses simulation cleanly" {
-    assert game_state_size() == 4448
+test "game_state_size matches 4512-byte ABI and hitstop pauses simulation cleanly" {
+    assert game_state_size() == 4512
     assert std.mem.align_of<GameState>() == 4
 
     let s = fresh_state()

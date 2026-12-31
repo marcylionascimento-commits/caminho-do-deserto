@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Plus+Jakarta+Sans:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="sandbox/sandbox.css?v=2.2.0" />
+  <link rel="stylesheet" href="sandbox/sandbox.css?v=2.3.0" />
   <script type="importmap">
     {
       "imports": {
@@ -40,7 +40,7 @@
         </div>
         <div class="hd-stat">
           <span class="hd-stat-label">Unção</span>
-          <div class="hd-track"><div class="hd-fill hd-fill--anoint" id="sb-bar-anoint"></div></div>
+          <div class="hd-track" id="sb-track-anoint"><div class="hd-fill hd-fill--anoint" id="sb-bar-anoint"></div></div>
         </div>
       </aside>
 
@@ -70,6 +70,7 @@
         <button type="button" class="hd-btn" id="sb-btn-bear">Spawn Urso</button>
         <button type="button" class="hd-btn" id="sb-btn-lion">Spawn Leão</button>
         <button type="button" class="hd-btn" id="sb-btn-goliath">Spawn Golias</button>
+        <button type="button" class="hd-btn" id="sb-btn-weapon">Cajado (Q)</button>
         <button type="button" class="hd-btn" id="sb-btn-mount">Montar (M)</button>
         <button type="button" class="hd-btn" id="sb-btn-debug">Debug (F1)</button>
         <button type="button" class="hd-btn hd-btn--desktop-only" id="sb-btn-fs" aria-label="Tela cheia">Tela Cheia</button>
@@ -105,6 +106,14 @@
         </div>
 
         <div class="hd-touch-actions" id="sb-touch-actions">
+          <button type="button" class="hd-touch-btn hd-touch-pray" id="sb-touch-pray" aria-label="Orar no Altar" hidden>
+            <span class="hd-touch-glyph" aria-hidden="true">F</span>
+            <span class="hd-touch-tag">Orar</span>
+          </button>
+          <button type="button" class="hd-touch-btn hd-touch-weapon" id="sb-touch-weapon" aria-label="Alternar Arma">
+            <span class="hd-touch-glyph" aria-hidden="true">Q</span>
+            <span class="hd-touch-tag">Cajado</span>
+          </button>
           <button type="button" class="hd-touch-btn hd-touch-special" id="sb-touch-special" aria-label="Corte da Unção">
             <span class="hd-touch-glyph" aria-hidden="true">✦</span>
             <span class="hd-touch-tag">Unção</span>
@@ -132,8 +141,10 @@
       <footer class="hd-hints" aria-label="Atalhos de teclado">
         <span><kbd>A/D</kbd> Mover</span>
         <span><kbd>Espaço</kbd> Pular</span>
-        <span><kbd>E</kbd> Ataque</span>
+        <span><kbd>E</kbd> Ataque (segurar)</span>
+        <span><kbd>Q</kbd> Arma</span>
         <span><kbd>C</kbd> Corte da Unção</span>
+        <span><kbd>F</kbd> Orar</span>
         <span><kbd>M</kbd> Montar</span>
         <span><kbd>F1</kbd> Debug</span>
       </footer>
@@ -161,7 +172,8 @@
     </div>
   </main>
 
-  <script src="game-wasm.js?v=0.4.2"></script>
-  <script type="module" src="src/renderer3d/sandbox_app.js?v=0.5.3"></script>
+  <script src="audio.js?v=0.7.0"></script>
+  <script src="game-wasm.js?v=0.7.0"></script>
+  <script type="module" src="src/renderer3d/sandbox_app.js?v=0.7.0"></script>
 </body>
 </html>

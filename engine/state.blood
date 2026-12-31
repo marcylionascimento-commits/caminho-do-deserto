@@ -23,6 +23,8 @@ pub const INPUT_ATTACK_PRESSED: u32 = 32
 pub const INPUT_ATTACK_RELEASED: u32 = 64
 pub const INPUT_SWITCH_WEAPON: u32 = 128
 pub const INPUT_INTERACT: u32 = 256
+pub const INPUT_SPECIAL: u32 = 512
+pub const INPUT_PRAY: u32 = 1024
 
 // Event bitmask returned by step_frame / game_step
 pub const EVENT_JUMP: u32 = 1
@@ -54,6 +56,8 @@ pub const EVENT_BOSS_PHASE: u32 = 33554432
 pub const EVENT_SPEAR_EMBED: u32 = 67108864
 pub const EVENT_BOSS_KNEEL: u32 = 134217728
 pub const EVENT_SWORD_UNLOCK: u32 = 268435456
+pub const EVENT_ALTAR_IGNITE_PILLAR: u32 = 536870912
+pub const EVENT_SPECIAL_FAIL: u32 = 1073741824
 
 // Modular weapon IDs
 pub const WEAPON_STAFF: u32 = 0
@@ -75,6 +79,7 @@ pub const ATK_NONE: u32 = 0
 pub const ATK_SLASH: u32 = 1
 pub const ATK_CHARGE: u32 = 2
 pub const ATK_SPECIAL_RELEASE: u32 = 3
+pub const ATK_PRAYING: u32 = 4
 
 // Enemy kinds
 pub const ENEMY_LANCER: u32 = 0
@@ -98,6 +103,12 @@ pub const AI_BOSS_KNEEL: u32 = 8
 pub const AI_CHARGE_TELEGRAPH: u32 = 9
 pub const AI_LEAP: u32 = 10
 pub const AI_SEEK_DROP_EDGE: u32 = 11
+pub const AI_SPEAR_DASH_TELEGRAPH: u32 = 12
+pub const AI_SPEAR_DASH: u32 = 13
+pub const AI_SHIELD_CHARGE_TELEGRAPH: u32 = 14
+pub const AI_SHIELD_CHARGE: u32 = 15
+pub const AI_SHIELD_RECOVERY: u32 = 16
+pub const AI_PROVOKE: u32 = 17
 
 // Projectile / shockwave kinds
 pub const PROJ_ANOINTING_WAVE: u32 = 0
@@ -149,7 +160,7 @@ pub const MAX_ARMOR: i32 = 60
 pub const MAX_STAMINA: f32 = 100.0
 pub const MAX_SMOOTH_STONES: u32 = 5
 pub const STAMINA_REGEN_PER_SEC: f32 = 6.8
-pub const SPECIAL_CHARGE_TIME: f32 = 0.36
+pub const SPECIAL_CHARGE_TIME: f32 = 0.45
 pub const SPECIAL_STAMINA_COST: f32 = 30.0
 pub const SPECIAL_DAMAGE: i32 = 48
 pub const STAFF_QUICK_DAMAGE: i32 = 22
@@ -158,13 +169,15 @@ pub const SWORD_SPECIAL_DAMAGE: i32 = 58
 pub const SLING_QUICK_DAMAGE: i32 = 18
 pub const SLING_SPECIAL_DAMAGE: i32 = 42
 pub const SMOOTH_STONE_DAMAGE: i32 = 72
-pub const SLING_CHARGE_TIME: f32 = 0.32
+pub const SLING_CHARGE_TIME: f32 = 0.45
 pub const SLING_STAMINA_COST: f32 = 24.0
 pub const SMOOTH_STONE_STAMINA_COST: f32 = 18.0
 pub const WATER_STAMINA_RESTORE: f32 = 38.0
 pub const ARMOR_PICKUP_RESTORE: i32 = 30
 pub const ALTAR_HP_HEAL: i32 = 45
 pub const ALTAR_STAMINA_HEAL: f32 = 55.0
+pub const PRAY_DURATION: f32 = 1.25
+pub const FIRE_PILLAR_DURATION: f32 = 1.15
 pub const PLAYER_INVULN_TIME: f32 = 1.05
 pub const HAZARD_DAMAGE: i32 = 18
 pub const SOLDIER_DAMAGE: i32 = 16
@@ -178,10 +191,11 @@ pub const GOLIATH_HP: i32 = 360
 pub const GOLIATH_P2_THRESHOLD: i32 = 234
 pub const GOLIATH_P3_THRESHOLD: i32 = 108
 pub const GOLIATH_SPEAR_DAMAGE: i32 = 26
+pub const GOLIATH_SHIELD_DAMAGE: i32 = 24
 pub const GOLIATH_WAVE_DAMAGE: i32 = 20
 pub const GOLIATH_ROCK_DAMAGE: i32 = 18
-pub const GOLIATH_STUN_SECONDS: f32 = 2.6
-pub const SPEAR_PLATFORM_SECONDS: f32 = 5.5
+pub const GOLIATH_STUN_SECONDS: f32 = 3.8
+pub const SPEAR_PLATFORM_SECONDS: f32 = 6.0
 pub const HITSTOP_HEAVY: f32 = 0.065
 pub const HITSTOP_BOSS: f32 = 0.085
 pub const HITSTOP_LIGHT: f32 = 0.032
@@ -316,7 +330,7 @@ pub struct Player {
     pub creek_collected: u32
 }
 
-// Flat ABI snapshot shared with browser host (exact 4448 bytes, 4-byte aligned)
+// Flat ABI snapshot shared with browser host (exact 4512 bytes, 4-byte aligned)
 @repr(C)
 pub struct GameState {
     pub phase: u32                    // 0
@@ -354,6 +368,22 @@ pub struct GameState {
     pub waters: [WaterPickup; 18]     // 1688..2048
     pub enemies: [Enemy; 22]          // 2048..3808
     pub waves: [Shockwave; 16]        // 3808..4448
+    pub pray_timer: f32               // 4448
+    pub pray_altar_idx: i32           // 4452
+    pub near_altar_idx: i32           // 4456
+    pub fire_pillar_timer: f32        // 4460
+    pub fire_pillar_x: f32            // 4464
+    pub embedded_spear_active: u32    // 4468
+    pub embedded_spear_x: f32         // 4472
+    pub embedded_spear_y: f32         // 4476
+    pub embedded_spear_dir: i32       // 4480
+    pub embedded_spear_timer: f32     // 4484
+    pub goliath_forehead_open: u32    // 4488
+    pub goliath_is_stunned: u32       // 4492
+    pub last_damage_value: i32        // 4496
+    pub last_damage_x: f32            // 4500
+    pub last_damage_y: f32            // 4504
+    pub last_damage_flags: u32        // 4508
 }
 
 pub fn empty_platform() -> Platform {
@@ -585,5 +615,21 @@ pub fn fresh_state() -> GameState {
         waters: default_waters()
         enemies: default_enemies()
         waves: default_waves()
+        pray_timer: 0.0
+        pray_altar_idx: -1
+        near_altar_idx: -1
+        fire_pillar_timer: 0.0
+        fire_pillar_x: 0.0
+        embedded_spear_active: 0
+        embedded_spear_x: 0.0
+        embedded_spear_y: 0.0
+        embedded_spear_dir: 0
+        embedded_spear_timer: 0.0
+        goliath_forehead_open: 0
+        goliath_is_stunned: 0
+        last_damage_value: 0
+        last_damage_x: 0.0
+        last_damage_y: 0.0
+        last_damage_flags: 0
     }
 }

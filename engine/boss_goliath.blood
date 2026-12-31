@@ -1,10 +1,18 @@
 namespace deserto
 
-// Goliath of Gath: 3-phase boss state machine (1 Samuel 17:23-54)
-// Phase 1: 100%-65% HP (bronze armor blocks chest; ground slam waves; forehead exposed on telegraph)
-// Phase 2: 65%-30% HP (spear throw embeds into ground as temporary platform + fast charges)
-// Phase 3: 30%-0% HP (faster aggression + shield bash triggers falling rocks from above)
-// Defeat: kneels at 1 HP (AI_BOSS_KNEEL) awaiting cinematic finishing blow -> unlocks Sword!
+// Goliath of Gath: Overhauled boss state machine (1 Samuel 17:23-54)
+// Attack patterns:
+//   1. SPEAR_DASH     (telegraph -> fast horizontal spear thrust)
+//   2. SHIELD_CHARGE  (telegraph -> heavy advancing shield bash -> AI_SHIELD_RECOVERY with forehead exposed)
+//   3. SPEAR_THROW    (AI_SPEAR_TELEGRAPH with forehead exposed -> throws spear -> embeds persistently in ground)
+//   4. PROVOKE        (taunt with forehead exposed)
+//   + Phase 3 rockfall (AI_ROCK_TELEGRAPH) in Stage 3 Valley of Elah
+//
+// Mandatory immunity & stun rule:
+//   - While is_stunned == 0: ALL normal attacks, common sling stones, and Corte da Uncao deal 0 dmg (EVENT_BLOCKED).
+//   - ONLY a charged/powerful Sling stone hitting forehead_hitbox while exposed triggers STUNNED (AI_STAGGER).
+//   - While STUNNED (AI_STAGGER): ALL attacks deal real damage.
+//   - At 0 HP: drops to 1 HP kneeling (AI_BOSS_KNEEL) awaiting David's finishing blow -> unlocks Sword!
 
 pub fn goliath_phase_for_hp(hp: i32) -> u32 {
     if hp <= GOLIATH_P3_THRESHOLD {
@@ -17,7 +25,19 @@ pub fn goliath_phase_for_hp(hp: i32) -> u32 {
 }
 
 pub fn goliath_is_forehead_hit(goliath_y: f32, hit_y: f32) -> bool {
-    hit_y <= goliath_y - GOLIATH_H + GOLIATH_FOREHEAD_H + 6.0
+    hit_y <= goliath_y - GOLIATH_H + GOLIATH_FOREHEAD_H + 8.0
+}
+
+pub fn goliath_forehead_hit(gx: f32, gy: f32, hx: f32, hy: f32, r: f32) -> bool {
+    let adx = if hx >= gx { hx - gx } else { gx - hx }
+    adx <= GOLIATH_HALF_W + r + 4.0 && hy >= gy - GOLIATH_H - 12.0 && hy <= gy - GOLIATH_H + GOLIATH_FOREHEAD_H + 8.0
+}
+
+pub fn goliath_is_forehead_exposed(ai_state: u32) -> bool {
+    ai_state == AI_SHIELD_RECOVERY ||
+    ai_state == AI_SPEAR_TELEGRAPH ||
+    ai_state == AI_PROVOKE ||
+    ai_state == AI_SLAM_TELEGRAPH
 }
 
 pub fn sync_goliath_phase(mut s: GameState, idx: u64) -> u32 {
@@ -25,17 +45,23 @@ pub fn sync_goliath_phase(mut s: GameState, idx: u64) -> u32 {
     if next_phase > s.enemies[idx].boss_phase {
         s.enemies[idx].boss_phase = next_phase
         s.boss_phase = next_phase
-        s.enemies[idx].ai_state = AI_STAGGER
-        s.enemies[idx].state_timer = 0.65
-        s.enemies[idx].vx = 0.0
         return EVENT_BOSS_PHASE
     }
     0
 }
 
-// Activates the reserved temporary platform slot for Goliath's embedded spear.
-pub fn embed_goliath_spear(mut s: GameState, x: f32) -> u32 {
-    let clamped_x = std.f32.clamp(x, GOLIATH_ARENA_LOCK_X + 120.0, VALLEY_LEVEL_WIDTH - 220.0)
+// Embeds Goliath's thrown spear persistently into the arena floor (and enables platform slot if present).
+pub fn embed_goliath_spear(mut s: GameState, x: f32, dir: i32) -> u32 {
+    let min_x: f32 = if s.stage_id == STAGE_VALLEY { GOLIATH_ARENA_LOCK_X + 120.0 } else { 60.0 }
+    let max_x: f32 = if s.stage_id == STAGE_VALLEY { VALLEY_LEVEL_WIDTH - 220.0 } else { active_level_width(s) - 60.0 }
+    let clamped_x = std.f32.clamp(x, min_x, max_x)
+
+    s.embedded_spear_active = 1
+    s.embedded_spear_x = clamped_x
+    s.embedded_spear_y = GROUND_Y
+    s.embedded_spear_dir = if dir == 0 { -1 } else { dir }
+    s.embedded_spear_timer = SPEAR_PLATFORM_SECONDS
+
     if s.spear_plat_idx >= 0 {
         let pi = s.spear_plat_idx.to_u64()
         if pi < MAX_PLATFORMS {
@@ -47,13 +73,18 @@ pub fn embed_goliath_spear(mut s: GameState, x: f32) -> u32 {
                 kind: PLAT_SPEAR
             }
             s.spear_plat_timer = SPEAR_PLATFORM_SECONDS
-            return EVENT_SPEAR_EMBED
         }
     }
-    0
+    EVENT_SPEAR_EMBED
 }
 
 pub fn update_spear_platform(mut s: GameState, dt: f32) {
+    if s.embedded_spear_timer > 0.0 {
+        s.embedded_spear_timer = std.f32.max(0.0, s.embedded_spear_timer - dt)
+        if s.embedded_spear_timer <= 0.0 {
+            s.embedded_spear_active = 0
+        }
+    }
     if s.spear_plat_timer > 0.0 && s.spear_plat_idx >= 0 {
         s.spear_plat_timer = std.f32.max(0.0, s.spear_plat_timer - dt)
         if s.spear_plat_timer <= 0.0 {
@@ -66,22 +97,32 @@ pub fn update_spear_platform(mut s: GameState, dt: f32) {
 }
 
 priv fn spawn_rockfall(mut s: GameState, target_x: f32) {
-    let base_x = std.f32.clamp(target_x, GOLIATH_ARENA_LOCK_X + 90.0, VALLEY_LEVEL_WIDTH - 140.0)
+    let min_x: f32 = if s.stage_id == STAGE_VALLEY { GOLIATH_ARENA_LOCK_X + 90.0 } else { 90.0 }
+    let max_x: f32 = if s.stage_id == STAGE_VALLEY { VALLEY_LEVEL_WIDTH - 140.0 } else { active_level_width(s) - 140.0 }
+    let base_x = std.f32.clamp(target_x, min_x, max_x)
     let _ = spawn_projectile(mut s, PROJ_FALLING_ROCK, base_x - 160.0, 24.0, 0.0, 60.0, 18.0, GOLIATH_ROCK_DAMAGE, 2.2)
     let _ = spawn_projectile(mut s, PROJ_FALLING_ROCK, base_x, -26.0, 0.0, 50.0, 18.0, GOLIATH_ROCK_DAMAGE, 2.4)
     let _ = spawn_projectile(mut s, PROJ_FALLING_ROCK, base_x + 170.0, 10.0, 0.0, 55.0, 18.0, GOLIATH_ROCK_DAMAGE, 2.3)
+}
+
+priv fn sync_goliath_status(mut s: GameState, state: u32) {
+    s.goliath_is_stunned = if state == AI_STAGGER || state == AI_BOSS_KNEEL { 1 } else { 0 }
+    s.goliath_forehead_open = if goliath_is_forehead_exposed(state) { 1 } else { 0 }
 }
 
 pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
     update_spear_platform(mut s, dt)
 
     if s.boss_active == 0 {
-        if s.player.x >= GOLIATH_TRIGGER_X {
+        if s.stage_id != STAGE_VALLEY || s.player.x >= GOLIATH_TRIGGER_X {
             s.boss_active = 1
             s.boss_phase = 1
             s.enemies[i].boss_phase = 1
-            s.arena_lock_x = GOLIATH_ARENA_LOCK_X
+            if s.stage_id == STAGE_VALLEY {
+                s.arena_lock_x = GOLIATH_ARENA_LOCK_X
+            }
         } else {
+            sync_goliath_status(mut s, s.enemies[i].ai_state)
             return 0
         }
     }
@@ -92,6 +133,7 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
     let ady = if dy < 0.0 { -dy } else { dy }
     let phase = if s.enemies[i].boss_phase == 0 { 1 } else { s.enemies[i].boss_phase }
     let state = s.enemies[i].ai_state
+    sync_goliath_status(mut s, state)
 
     // Dramatic kneel state awaiting David's finishing blow!
     if state == AI_BOSS_KNEEL {
@@ -99,6 +141,7 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
         return 0
     }
 
+    // STUNNED state (vulnerable window where normal attacks deal real HP damage!)
     if state == AI_STAGGER {
         s.enemies[i].state_timer = s.enemies[i].state_timer - dt
         s.enemies[i].vx = s.enemies[i].vx * std.f32.max(0.0, 1.0 - 6.0 * dt)
@@ -109,13 +152,126 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
         )
         if s.enemies[i].state_timer <= 0.0 {
             s.enemies[i].ai_state = AI_COOLDOWN
-            s.enemies[i].state_timer = if phase == 3 { 0.32 } else { 0.48 }
+            s.enemies[i].state_timer = 0.45
             s.enemies[i].vx = 0.0
+            sync_goliath_status(mut s, AI_COOLDOWN)
         }
         return 0
     }
 
-    // Phase 1+ Ground Slam Shockwave (forehead clearly exposed during raise)
+    // 1. SPEAR_DASH telegraph -> fast horizontal spear thrust
+    if state == AI_SPEAR_DASH_TELEGRAPH || state == AI_TELEGRAPH {
+        s.enemies[i].vx = 0.0
+        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        if s.enemies[i].state_timer <= 0.0 {
+            let dash_spd: f32 = 330.0 + phase.to_f32() * 30.0
+            s.enemies[i].ai_state = AI_SPEAR_DASH
+            s.enemies[i].state_timer = 0.38
+            s.enemies[i].did_hit = 0
+            s.enemies[i].vx = s.enemies[i].facing.to_f32() * dash_spd
+            sync_goliath_status(mut s, AI_SPEAR_DASH)
+        }
+        return 0
+    }
+
+    if state == AI_SPEAR_DASH || state == AI_ATTACK {
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        s.enemies[i].x = std.f32.clamp(
+            s.enemies[i].x + s.enemies[i].vx * dt,
+            s.enemies[i].patrol_min,
+            s.enemies[i].patrol_max
+        )
+        let events: u32 = 0
+        if s.enemies[i].did_hit == 0 && adx < 98.0 && ady < 88.0 {
+            s.enemies[i].did_hit = 1
+            events = events | apply_player_damage(mut s, GOLIATH_SPEAR_DAMAGE, s.enemies[i].x)
+        }
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_COOLDOWN
+            s.enemies[i].state_timer = 0.65
+            s.enemies[i].vx = 0.0
+            sync_goliath_status(mut s, AI_COOLDOWN)
+        }
+        return events
+    }
+
+    // 2. SHIELD_CHARGE telegraph -> heavy advancing shield bash -> recovery with exposed forehead!
+    if state == AI_SHIELD_CHARGE_TELEGRAPH || state == AI_CHARGE_TELEGRAPH {
+        s.enemies[i].vx = 0.0
+        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        if s.enemies[i].state_timer <= 0.0 {
+            let bash_spd: f32 = 270.0 + phase.to_f32() * 25.0
+            s.enemies[i].ai_state = AI_SHIELD_CHARGE
+            s.enemies[i].state_timer = 0.52
+            s.enemies[i].did_hit = 0
+            s.enemies[i].vx = s.enemies[i].facing.to_f32() * bash_spd
+            sync_goliath_status(mut s, AI_SHIELD_CHARGE)
+        }
+        return 0
+    }
+
+    if state == AI_SHIELD_CHARGE {
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        s.enemies[i].x = std.f32.clamp(
+            s.enemies[i].x + s.enemies[i].vx * dt,
+            s.enemies[i].patrol_min,
+            s.enemies[i].patrol_max
+        )
+        let events: u32 = 0
+        if s.enemies[i].did_hit == 0 && adx < 88.0 && ady < 92.0 {
+            s.enemies[i].did_hit = 1
+            events = events | apply_player_damage(mut s, GOLIATH_SHIELD_DAMAGE, s.enemies[i].x)
+            s.player.vx = s.enemies[i].facing.to_f32() * 340.0
+        }
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_SHIELD_RECOVERY
+            s.enemies[i].state_timer = 1.25
+            s.enemies[i].vx = 0.0
+            sync_goliath_status(mut s, AI_SHIELD_RECOVERY)
+        }
+        return events
+    }
+
+    if state == AI_SHIELD_RECOVERY || state == AI_PROVOKE {
+        s.enemies[i].vx = 0.0
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        if s.enemies[i].state_timer <= 0.0 {
+            s.enemies[i].ai_state = AI_COOLDOWN
+            s.enemies[i].state_timer = 0.45
+            sync_goliath_status(mut s, AI_COOLDOWN)
+        }
+        return 0
+    }
+
+    // 3. SPEAR_THROW telegraph (forehead exposed!) -> throws persistent embedded spear
+    if state == AI_SPEAR_TELEGRAPH {
+        s.enemies[i].vx = 0.0
+        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
+        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
+        if s.enemies[i].state_timer <= 0.0 {
+            let dir = s.enemies[i].facing.to_f32()
+            let _ = spawn_projectile(
+                mut s,
+                PROJ_BOSS_SPEAR,
+                s.enemies[i].x + dir * 32.0,
+                s.enemies[i].y - 72.0,
+                dir * 430.0,
+                -90.0,
+                14.0,
+                GOLIATH_SPEAR_DAMAGE,
+                1.60
+            )
+            s.enemies[i].ai_state = AI_COOLDOWN
+            s.enemies[i].state_timer = 0.78
+            sync_goliath_status(mut s, AI_COOLDOWN)
+            return EVENT_BOSS_SLAM
+        }
+        return 0
+    }
+
+    // Ground Slam Shockwave (forehead exposed)
     if state == AI_SLAM_TELEGRAPH {
         s.enemies[i].vx = 0.0
         s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
@@ -135,38 +291,14 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
                 1.75
             )
             s.enemies[i].ai_state = AI_COOLDOWN
-            s.enemies[i].state_timer = if phase == 3 { 0.72 } else { 1.05 }
+            s.enemies[i].state_timer = 0.85
+            sync_goliath_status(mut s, AI_COOLDOWN)
             return EVENT_BOSS_SLAM
         }
         return 0
     }
 
-    // Phase 2+ Spear Throw (embeds into ground as a temporary platform!)
-    if state == AI_SPEAR_TELEGRAPH {
-        s.enemies[i].vx = 0.0
-        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
-        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
-        if s.enemies[i].state_timer <= 0.0 {
-            let dir = s.enemies[i].facing.to_f32()
-            let _ = spawn_projectile(
-                mut s,
-                PROJ_BOSS_SPEAR,
-                s.enemies[i].x + dir * 30.0,
-                s.enemies[i].y - 66.0,
-                dir * 460.0,
-                165.0,
-                14.0,
-                GOLIATH_SPEAR_DAMAGE,
-                1.15
-            )
-            s.enemies[i].ai_state = AI_COOLDOWN
-            s.enemies[i].state_timer = 0.88
-            return EVENT_BOSS_SLAM
-        }
-        return 0
-    }
-
-    // Phase 3 Shield Bash Rockfall
+    // Stage 3 Phase 3 Shield Bash Rockfall
     if state == AI_ROCK_TELEGRAPH {
         s.enemies[i].vx = 0.0
         s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
@@ -174,48 +306,11 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
         if s.enemies[i].state_timer <= 0.0 {
             spawn_rockfall(mut s, s.player.x)
             s.enemies[i].ai_state = AI_COOLDOWN
-            s.enemies[i].state_timer = 0.92
+            s.enemies[i].state_timer = 0.90
+            sync_goliath_status(mut s, AI_COOLDOWN)
             return EVENT_BOSS_SLAM
         }
         return 0
-    }
-
-    if state == AI_TELEGRAPH || state == AI_CHARGE_TELEGRAPH {
-        s.enemies[i].vx = 0.0
-        s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
-        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
-        if s.enemies[i].state_timer <= 0.0 {
-            let lunge_spd: f32 = if state == AI_CHARGE_TELEGRAPH {
-                if phase == 3 { 315.0 } else { 270.0 }
-            } else {
-                205.0
-            }
-            s.enemies[i].ai_state = AI_ATTACK
-            s.enemies[i].state_timer = if state == AI_CHARGE_TELEGRAPH { 0.42 } else { 0.28 }
-            s.enemies[i].did_hit = 0
-            s.enemies[i].vx = s.enemies[i].facing.to_f32() * lunge_spd
-        }
-        return 0
-    }
-
-    if state == AI_ATTACK {
-        s.enemies[i].state_timer = s.enemies[i].state_timer - dt
-        s.enemies[i].x = std.f32.clamp(
-            s.enemies[i].x + s.enemies[i].vx * dt,
-            s.enemies[i].patrol_min,
-            s.enemies[i].patrol_max
-        )
-        let events: u32 = 0
-        if s.enemies[i].did_hit == 0 && adx < 96.0 && ady < 88.0 {
-            s.enemies[i].did_hit = 1
-            events = events | apply_player_damage(mut s, GOLIATH_SPEAR_DAMAGE, s.enemies[i].x)
-        }
-        if s.enemies[i].state_timer <= 0.0 {
-            s.enemies[i].ai_state = AI_COOLDOWN
-            s.enemies[i].state_timer = if phase == 3 { 0.60 } else { 0.85 }
-            s.enemies[i].vx = 0.0
-        }
-        return events
     }
 
     if state == AI_COOLDOWN {
@@ -223,34 +318,67 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
         s.enemies[i].state_timer = s.enemies[i].state_timer - dt
         if s.enemies[i].state_timer <= 0.0 {
             s.enemies[i].ai_state = AI_PATROL
+            sync_goliath_status(mut s, AI_PATROL)
         }
         return 0
     }
 
-    // AI_PATROL / stalking David — escalating attack variety per phase
+    // Pick up his own embedded spear if walking past it after 1.5s
+    if s.embedded_spear_active == 1 && s.embedded_spear_timer < SPEAR_PLATFORM_SECONDS - 1.5 {
+        let sdx = s.enemies[i].x - s.embedded_spear_x
+        let asdx = if sdx < 0.0 { -sdx } else { sdx }
+        if asdx < 42.0 {
+            s.embedded_spear_active = 0
+            s.embedded_spear_timer = 0.0
+        }
+    }
+
+    // AI_PATROL: stalking David with deterministic cycle (drop_dir stores 0..3 rotation)
     s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
-    if adx < 112.0 && ady < 86.0 {
-        s.enemies[i].ai_state = AI_TELEGRAPH
-        s.enemies[i].state_timer = if phase == 3 { 0.42 } else { 0.52 }
-        s.enemies[i].vx = 0.0
-    } else if phase == 3 && adx > 165.0 && adx < 560.0 && s.spear_plat_timer <= 1.2 {
-        s.enemies[i].ai_state = AI_ROCK_TELEGRAPH
-        s.enemies[i].state_timer = 0.56
-        s.enemies[i].vx = 0.0
-    } else if phase >= 2 && adx > 190.0 && adx < 560.0 && s.spear_plat_timer <= 0.0 {
-        s.enemies[i].ai_state = AI_SPEAR_TELEGRAPH
-        s.enemies[i].state_timer = 0.58
-        s.enemies[i].vx = 0.0
-    } else if phase >= 2 && adx > 140.0 && adx < 330.0 {
-        s.enemies[i].ai_state = AI_CHARGE_TELEGRAPH
-        s.enemies[i].state_timer = 0.48
-        s.enemies[i].vx = 0.0
-    } else if adx > 220.0 && adx < 560.0 {
-        s.enemies[i].ai_state = AI_SLAM_TELEGRAPH
-        s.enemies[i].state_timer = 0.60
-        s.enemies[i].vx = 0.0
+    if adx < 460.0 {
+        let cycle = s.enemies[i].drop_dir
+        let next_cycle = (cycle + 1) % 4
+        if cycle == 0 && adx < 290.0 {
+            s.enemies[i].drop_dir = next_cycle
+            s.enemies[i].ai_state = AI_SPEAR_DASH_TELEGRAPH
+            s.enemies[i].state_timer = 0.55
+            s.enemies[i].vx = 0.0
+            sync_goliath_status(mut s, AI_SPEAR_DASH_TELEGRAPH)
+        } else if cycle == 1 && adx < 340.0 {
+            s.enemies[i].drop_dir = next_cycle
+            s.enemies[i].ai_state = AI_SHIELD_CHARGE_TELEGRAPH
+            s.enemies[i].state_timer = 0.50
+            s.enemies[i].vx = 0.0
+            sync_goliath_status(mut s, AI_SHIELD_CHARGE_TELEGRAPH)
+        } else if cycle == 2 && s.embedded_spear_active == 0 && adx > 130.0 {
+            s.enemies[i].drop_dir = next_cycle
+            s.enemies[i].ai_state = AI_SPEAR_TELEGRAPH
+            s.enemies[i].state_timer = 0.78
+            s.enemies[i].vx = 0.0
+            sync_goliath_status(mut s, AI_SPEAR_TELEGRAPH)
+        } else if cycle == 3 {
+            s.enemies[i].drop_dir = next_cycle
+            s.enemies[i].ai_state = AI_PROVOKE
+            s.enemies[i].state_timer = 1.25
+            s.enemies[i].vx = 0.0
+            sync_goliath_status(mut s, AI_PROVOKE)
+        } else if phase == 3 && s.stage_id == STAGE_VALLEY && adx > 190.0 {
+            s.enemies[i].drop_dir = next_cycle
+            s.enemies[i].ai_state = AI_ROCK_TELEGRAPH
+            s.enemies[i].state_timer = 0.56
+            s.enemies[i].vx = 0.0
+            sync_goliath_status(mut s, AI_ROCK_TELEGRAPH)
+        } else {
+            let walk_spd: f32 = if phase == 3 { 112.0 } else if phase == 2 { 92.0 } else { 76.0 }
+            s.enemies[i].vx = s.enemies[i].facing.to_f32() * walk_spd
+            s.enemies[i].x = std.f32.clamp(
+                s.enemies[i].x + s.enemies[i].vx * dt,
+                s.enemies[i].patrol_min,
+                s.enemies[i].patrol_max
+            )
+        }
     } else {
-        let walk_spd: f32 = if phase == 3 { 112.0 } else if phase == 2 { 92.0 } else { 72.0 }
+        let walk_spd: f32 = if phase == 3 { 112.0 } else if phase == 2 { 92.0 } else { 76.0 }
         s.enemies[i].vx = s.enemies[i].facing.to_f32() * walk_spd
         s.enemies[i].x = std.f32.clamp(
             s.enemies[i].x + s.enemies[i].vx * dt,
