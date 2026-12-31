@@ -128,8 +128,8 @@ pub fn game_step(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     step_frame(mut s, dt, input_flags)
 }
 
-test "game_state_size matches 4272-byte ABI and hitstop pauses simulation cleanly" {
-    assert game_state_size() == 4272
+test "game_state_size matches 4448-byte ABI and hitstop pauses simulation cleanly" {
+    assert game_state_size() == 4448
     assert std.mem.align_of<GameState>() == 4
 
     let s = fresh_state()

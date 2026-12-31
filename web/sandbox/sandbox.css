@@ -1,0 +1,211 @@
+/* hallmark: artisan wood & bronze · Sandbox de Sprites 2K · Caminho do Deserto */
+
+:root {
+  --sb-bg: #1e130f;
+  --sb-wood-dark: #2c1a12;
+  --sb-wood-mid: #472b1b;
+  --sb-bronze: #c8974f;
+  --sb-bronze-bright: #f2cf83;
+  --sb-parchment: #faf1df;
+  --sb-muted: rgba(250, 241, 223, 0.72);
+  --sb-scrim: rgba(20, 12, 9, 0.88);
+  --sb-active-bg: #cc5c34;
+  --sb-shadow: rgba(0, 0, 0, 0.55);
+  --sb-debug-bg: rgba(16, 12, 10, 0.82);
+  --sb-font-display: 'Fraunces', Georgia, serif;
+  --sb-font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  background: var(--sb-bg);
+  color: var(--sb-parchment);
+  font-family: var(--sb-font-body);
+}
+
+.sb-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  padding: 0.85rem;
+}
+
+.sb-toolbar {
+  width: min(100%, 960px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.8rem;
+  background: var(--sb-wood-dark);
+  border: 2px solid var(--sb-bronze);
+  border-radius: 14px;
+  box-shadow: 0 10px 26px var(--sb-shadow);
+}
+
+.sb-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 0.65rem;
+}
+
+.sb-title {
+  margin: 0;
+  font-family: var(--sb-font-display);
+  font-size: 1.05rem;
+  color: var(--sb-bronze-bright);
+}
+
+.sb-back {
+  font-size: 0.78rem;
+  color: var(--sb-muted);
+  text-decoration: none;
+  border-bottom: 1px solid var(--sb-bronze);
+}
+
+.sb-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.sb-btn {
+  appearance: none;
+  padding: 0.38rem 0.72rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--sb-bronze);
+  background: var(--sb-wood-mid);
+  color: var(--sb-parchment);
+  font-family: var(--sb-font-body);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition-property: background-color, border-color, transform;
+  transition-duration: 140ms;
+}
+
+.sb-btn.is-active {
+  background: var(--sb-active-bg);
+  border-color: var(--sb-bronze-bright);
+}
+
+.sb-btn:focus-visible {
+  outline: 2px solid var(--sb-bronze-bright);
+  outline-offset: 2px;
+}
+
+.sb-frame {
+  position: relative;
+  width: min(100%, 960px);
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 3px solid var(--sb-bronze);
+  box-shadow: 0 22px 48px var(--sb-shadow);
+  background: var(--sb-wood-dark);
+}
+
+#sb-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.sb-debug-badge {
+  position: absolute;
+  left: 0.75rem;
+  top: 0.75rem;
+  padding: 0.32rem 0.65rem;
+  border-radius: 8px;
+  background: var(--sb-debug-bg);
+  border: 1px solid var(--sb-bronze);
+  color: var(--sb-bronze-bright);
+  font-family: monospace;
+  font-size: 0.74rem;
+  pointer-events: none;
+}
+
+.sb-debug-badge[hidden] { display: none; }
+
+.sb-preloader {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  background: var(--sb-scrim);
+  padding: 1.5rem;
+  text-align: center;
+  transition-property: opacity, visibility;
+  transition-duration: 240ms;
+}
+
+.sb-preloader.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.sb-pre-title {
+  margin: 0;
+  font-family: var(--sb-font-display);
+  font-size: 1.35rem;
+  color: var(--sb-bronze-bright);
+}
+
+.sb-pre-track {
+  width: min(82%, 340px);
+  height: 10px;
+  border-radius: 999px;
+  background: var(--sb-wood-mid);
+  border: 1px solid var(--sb-bronze);
+  overflow: hidden;
+}
+
+.sb-pre-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--sb-bronze-bright);
+  transition-property: width;
+  transition-duration: 120ms;
+}
+
+.sb-pre-text {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--sb-muted);
+}
+
+.sb-hint {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--sb-muted);
+  text-align: center;
+}
+
+@media (hover: hover) {
+  .sb-btn:hover {
+    border-color: var(--sb-bronze-bright);
+    background: var(--sb-active-bg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-btn,
+  .sb-preloader,
+  .sb-pre-fill {
+    transition-duration: 0ms;
+  }
+}

@@ -11,8 +11,8 @@
     CampaignFlow,
   } = window.CaminhoDeserto;
 
-  const EXPECTED_STATE_SIZE = 4272;
-  const WASM_URL = 'game.wasm?v=0.4.0-4272';
+  const EXPECTED_STATE_SIZE = 4448;
+  const WASM_URL = 'game.wasm?v=0.4.1-4448';
 
   const PHASE_READY = 0;
   const PHASE_PLAYING = 1;
@@ -428,7 +428,7 @@
       w.bobPhase = dv.getFloat32(o + 16, true);
     }
     for (let i = 0; i < snapshot.enemyCount; i++) {
-      const o = 2048 + i * 72;
+      const o = 2048 + i * 80;
       const e = snapshot.enemies[i];
       e.active = dv.getUint32(o, true);
       e.kind = dv.getUint32(o + 4, true);
@@ -445,7 +445,7 @@
       e.bossPhase = dv.getUint32(o + 68, true);
     }
     for (let i = 0; i < 16; i++) {
-      const o = 3632 + i * 40;
+      const o = 3808 + i * 40;
       const wv = snapshot.waves[i];
       wv.active = dv.getUint32(o, true);
       wv.kind = dv.getUint32(o + 4, true);

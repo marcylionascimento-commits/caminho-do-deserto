@@ -86,6 +86,8 @@ pub fn add_enemy(mut s: GameState, kind: u32, x: f32, y: f32, pmin: f32, pmax: f
             did_hit: 0
             jump_cd: 0.0
             boss_phase: if kind == ENEMY_GOLIATH { 1 } else { 0 }
+            turn_cd: 0.0
+            drop_dir: 0
         }
         if kind == ENEMY_GOLIATH {
             s.boss_index = idx.to_i32()
