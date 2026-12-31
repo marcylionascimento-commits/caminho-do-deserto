@@ -1,0 +1,146 @@
+{
+  "version": "1.0.0",
+  "sprites": {
+    "david_foot": {
+      "file": "david_foot.png",
+      "cols": 4,
+      "rows": 2,
+      "frameW": 128,
+      "frameH": 128,
+      "pivot": "bottom-center"
+    },
+    "david_donkey": {
+      "file": "david_donkey.png",
+      "cols": 4,
+      "rows": 2,
+      "frameW": 160,
+      "frameH": 160,
+      "pivot": "bottom-center"
+    },
+    "spearman": {
+      "file": "spearman.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 128,
+      "frameH": 128,
+      "pivot": "bottom-center"
+    },
+    "shield_guard": {
+      "file": "shield_guard.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 128,
+      "frameH": 128,
+      "pivot": "bottom-center"
+    },
+    "archer": {
+      "file": "archer.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 128,
+      "frameH": 128,
+      "pivot": "bottom-center"
+    },
+    "bear": {
+      "file": "bear.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 160,
+      "frameH": 128,
+      "pivot": "bottom-center"
+    },
+    "lion": {
+      "file": "lion.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 160,
+      "frameH": 128,
+      "pivot": "bottom-center"
+    },
+    "goliath": {
+      "file": "goliath.png",
+      "cols": 4,
+      "rows": 2,
+      "frameW": 224,
+      "frameH": 224,
+      "pivot": "bottom-center"
+    }
+  },
+  "props": {
+    "olive_1": {
+      "file": "props/olive_1.png",
+      "w": 224,
+      "h": 240
+    },
+    "olive_2": {
+      "file": "props/olive_2.png",
+      "w": 240,
+      "h": 240
+    },
+    "tent_israel": {
+      "file": "props/tent_israel.png",
+      "w": 224,
+      "h": 192
+    },
+    "tent_philistine": {
+      "file": "props/tent_philistine.png",
+      "w": 224,
+      "h": 192
+    },
+    "altar_unlit": {
+      "file": "props/altar_unlit.png",
+      "w": 192,
+      "h": 224
+    },
+    "altar_lit_0": {
+      "file": "props/altar_lit_0.png",
+      "w": 192,
+      "h": 224
+    },
+    "altar_lit_1": {
+      "file": "props/altar_lit_1.png",
+      "w": 192,
+      "h": 224
+    },
+    "ruin_wall": {
+      "file": "props/ruin_wall.png",
+      "w": 192,
+      "h": 192
+    },
+    "ground_tile": {
+      "file": "props/ground_tile.png",
+      "w": 550,
+      "h": 96
+    },
+    "ledge_tile": {
+      "file": "props/ledge_tile.png",
+      "w": 623,
+      "h": 64
+    },
+    "pickup_water": {
+      "file": "props/pickup_water.png",
+      "w": 96,
+      "h": 96
+    },
+    "pickup_stone": {
+      "file": "props/pickup_stone.png",
+      "w": 96,
+      "h": 96
+    },
+    "pickup_armor": {
+      "file": "props/pickup_armor.png",
+      "w": 96,
+      "h": 96
+    },
+    "tall_grass": {
+      "file": "props/tall_grass.png",
+      "w": 128,
+      "h": 128
+    },
+    "reeds": {
+      "file": "props/reeds.png",
+      "w": 128,
+      "h": 128
+    }
+  }
+}

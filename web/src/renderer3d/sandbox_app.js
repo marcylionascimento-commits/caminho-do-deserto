@@ -20,6 +20,7 @@ import {
   ENEMY_GOLIATH,
 } from './blood_bridge.js';
 import { KingdomScene25D } from './scene_25d.js';
+import { KingdomSpriteAtlas } from './kingdom_atlas.js';
 
 const dom = {
   glCanvas: document.getElementById('sb-gl-canvas'),
@@ -218,16 +219,27 @@ function bindEvents() {
 
 async function boot() {
   try {
-    setPreloader(20, 'Inicializando motor Blood (WASM)...');
+    setPreloader(15, 'Inicializando motor Blood (WASM)...');
     const inlineB64 = window.CaminhoDeserto?.WASM_B64 || null;
     await bridge.init('game.wasm?v=0.4.2-4448', inlineB64);
 
-    setPreloader(58, 'Construindo cenário HD-2D & shader de água...');
+    setPreloader(30, 'Carregando sprites HD-2D (Hi-Bit Pixel Art)...');
+    const kingdomAtlas = new KingdomSpriteAtlas('assets/kingdom');
+    try {
+      await kingdomAtlas.loadAll((done, total, label) => {
+        const pct = 30 + Math.round((done / Math.max(1, total)) * 45);
+        setPreloader(pct, `Carregando ${label}...`);
+      });
+    } catch (atlasErr) {
+      console.warn('Kingdom atlas fallback to procedural sprites:', atlasErr);
+    }
+
+    setPreloader(78, 'Construindo cenário HD-2D & shader de água...');
     const parentRect = dom.glCanvas.parentElement.getBoundingClientRect();
     dom.debugCanvas.width = Math.max(320, Math.floor(parentRect.width));
     dom.debugCanvas.height = Math.max(180, Math.floor(parentRect.height));
 
-    scene25d = new KingdomScene25D(dom.glCanvas, dom.debugCanvas);
+    scene25d = new KingdomScene25D(dom.glCanvas, dom.debugCanvas, kingdomAtlas);
     scene25d.resize(Math.floor(parentRect.width), Math.floor(parentRect.height));
 
     setPreloader(86, 'Carregando fase Sandbox (2.400 px)...');
