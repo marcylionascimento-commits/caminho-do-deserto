@@ -27,7 +27,7 @@ pub fn weapon_spec(kind: u32) -> WeaponSpec {
             swing_duration: 0.18
             reach: 380.0
             proj_kind: PROJ_SLING_STONE
-            proj_speed: 600.0
+            proj_speed: 480.0
         }
     } else if kind == WEAPON_SWORD {
         WeaponSpec {
@@ -40,7 +40,7 @@ pub fn weapon_spec(kind: u32) -> WeaponSpec {
             swing_duration: 0.17
             reach: 78.0
             proj_kind: PROJ_ANOINTING_WAVE
-            proj_speed: 560.0
+            proj_speed: 448.0
         }
     } else {
         WeaponSpec {
@@ -53,21 +53,22 @@ pub fn weapon_spec(kind: u32) -> WeaponSpec {
             swing_duration: 0.19
             reach: 72.0
             proj_kind: PROJ_ANOINTING_WAVE
-            proj_speed: 520.0
+            proj_speed: 416.0
         }
     }
 }
 
-pub const MOVE_SPEED: f32 = 262.0
-pub const GROUND_ACCEL: f32 = 1980.0
-pub const AIR_ACCEL: f32 = 1380.0
-pub const GROUND_FRICTION: f32 = 1800.0
-pub const GRAVITY: f32 = 1680.0
-pub const JUMP_VY: f32 = -618.0
+pub const MOVE_SPEED: f32 = 209.6
+pub const CHARGE_WALK_SCALE: f32 = 0.58
+pub const GROUND_ACCEL: f32 = 1267.2
+pub const AIR_ACCEL: f32 = 883.2
+pub const GROUND_FRICTION: f32 = 1152.0
+pub const GRAVITY: f32 = 1075.2
+pub const JUMP_VY: f32 = -494.4
 pub const SHORT_HOP_MULT: f32 = 2.15
 pub const COYOTE_TIME: f32 = 0.09
 pub const JUMP_BUFFER: f32 = 0.10
-pub const STEP_INTERVAL: f32 = 0.25
+pub const STEP_INTERVAL: f32 = 0.3125
 
 priv fn approach(current: f32, target: f32, max_delta: f32) -> f32 {
     if current < target {
@@ -87,24 +88,26 @@ priv fn start_quick_attack(mut s: GameState, spec: WeaponSpec) -> u32 {
     let ev: u32 = EVENT_SLASH
     if spec.is_ranged == 1 {
         let dir = s.player.facing.to_f32()
-        let sy = if s.player.mounted == 1 { s.player.y - 46.0 } else { s.player.y - 38.0 }
+        let sy = if s.player.mounted == 1 { s.player.y - 48.0 } else { s.player.y - 40.0 }
         let vx_boost = if s.player.mounted == 1 { s.player.vx * 0.35 } else { 0.0 }
-        let _ = spawn_projectile(
+        let _ = spawn_projectile_ex(
             mut s,
             spec.proj_kind,
             s.player.x + dir * 20.0,
             sy,
             dir * spec.proj_speed + vx_boost,
-            -165.0,
+            0.0,
             9.0,
             spec.quick_damage,
-            1.05
+            1.45,
+            SLING_FLAT_RANGE
         )
         ev = EVENT_SLING
     }
     s.player.attack_state = ATK_SLASH
     s.player.attack_timer = spec.swing_duration
     s.player.charge_time = 0.0
+    s.player.charge_ratio = 0.0
     s.player.charge_notified = 0
     s.player.swing_hit_mask = 0
     s.player.squash_x = 1.12
@@ -121,6 +124,7 @@ pub fn toggle_weapon(mut s: GameState) -> u32 {
     s.player.attack_state = ATK_NONE
     s.player.attack_timer = 0.0
     s.player.charge_time = 0.0
+    s.player.charge_ratio = 0.0
     s.player.charge_notified = 0
     EVENT_WEAPON_SWITCH
 }
@@ -175,6 +179,7 @@ priv fn update_attack(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
         }
         if atk_held && !atk_released {
             s.player.charge_time = std.f32.min(2.0, s.player.charge_time + dt)
+            s.player.charge_ratio = std.f32.min(1.0, s.player.charge_time / spec.charge_time)
             if s.player.charge_time >= spec.charge_time && s.player.charge_notified == 0 && s.player.stamina >= needed_stamina {
                 s.player.charge_notified = 1
                 events = events | EVENT_CHARGE_READY
@@ -184,6 +189,7 @@ priv fn update_attack(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
         // Always release out of ATK_CHARGE cleanly (never stay stuck!)
         let held_time = s.player.charge_time
         s.player.charge_time = 0.0
+        s.player.charge_ratio = 0.0
         s.player.charge_notified = 0
         if held_time >= spec.charge_time {
             if spec.kind == WEAPON_SLING {
@@ -202,12 +208,14 @@ priv fn update_attack(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
         return events | start_quick_attack(mut s, spec)
     }
 
+    s.player.charge_ratio = 0.0
     if atk_pressed || atk_held {
         if atk_released {
             return events | start_quick_attack(mut s, spec)
         }
         s.player.attack_state = ATK_CHARGE
         s.player.charge_time = 0.0
+        s.player.charge_ratio = 0.0
         s.player.charge_notified = 0
     }
     events
@@ -296,6 +304,21 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
         s.player.knockback_timer = std.f32.max(0.0, s.player.knockback_timer - dt)
     }
 
+    // Fainting collapse animation lock before checkpoint respawn
+    if s.player.death_state != DEATH_ALIVE {
+        s.player.charge_ratio = 0.0
+        s.player.death_timer = s.player.death_timer - dt
+        s.player.vx = approach(s.player.vx, 0.0, GROUND_FRICTION * 0.35 * dt)
+        s.player.vy = std.f32.min(656.0, s.player.vy + GRAVITY * dt)
+        move_and_collide_x(mut s, dt)
+        let _ = move_and_collide_y(mut s, dt)
+        relax_player_squash(mut s, dt)
+        if s.player.death_timer <= 0.0 {
+            return respawn_at_checkpoint(mut s)
+        }
+        return 0
+    }
+
     let move_left = (input_flags & INPUT_LEFT) != 0
     let move_right = (input_flags & INPUT_RIGHT) != 0
     let jump_held = (input_flags & INPUT_JUMP_HELD) != 0
@@ -317,11 +340,11 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
                 if s.player.attack_state != ATK_SLASH {
                     s.player.facing = if dir > 0.0 { 1 } else { -1 }
                 }
-                let speed_scale: f32 = if s.player.attack_state == ATK_CHARGE { 0.72 } else { 1.45 }
+                let speed_scale: f32 = if s.player.attack_state == ATK_CHARGE { 1.45 * CHARGE_WALK_SCALE } else { 1.45 }
                 let accel = if s.player.on_ground == 1 { CAMEL_ACCEL } else { AIR_ACCEL }
                 s.player.vx = approach(s.player.vx, dir * MOVE_SPEED * speed_scale, accel * dt)
             } else {
-                let decel = if s.player.on_ground == 1 { GROUND_FRICTION } else { 420.0 }
+                let decel = if s.player.on_ground == 1 { GROUND_FRICTION } else { 268.8 }
                 s.player.vx = approach(s.player.vx, 0.0, decel * dt)
             }
         } else if s.player.mounted == 1 {
@@ -343,11 +366,11 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
                 if s.player.attack_state != ATK_SLASH {
                     s.player.facing = if dir > 0.0 { 1 } else { -1 }
                 }
-                let speed_scale: f32 = if s.player.attack_state == ATK_CHARGE { 0.62 } else { 1.0 }
+                let speed_scale: f32 = if s.player.attack_state == ATK_CHARGE { CHARGE_WALK_SCALE } else { 1.0 }
                 let accel = if s.player.on_ground == 1 { GROUND_ACCEL } else { AIR_ACCEL }
                 s.player.vx = approach(s.player.vx, dir * MOVE_SPEED * speed_scale, accel * dt)
             } else {
-                let decel = if s.player.on_ground == 1 { GROUND_FRICTION } else { 420.0 }
+                let decel = if s.player.on_ground == 1 { GROUND_FRICTION } else { 268.8 }
                 s.player.vx = approach(s.player.vx, 0.0, decel * dt)
             }
         }
@@ -375,31 +398,31 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
         events = events | EVENT_JUMP
     }
 
-    let grav_mult: f32 = if !jump_held && s.player.vy < -180.0 {
+    let grav_mult: f32 = if !jump_held && s.player.vy < -144.0 {
         SHORT_HOP_MULT
     } else {
         1.0
     }
-    s.player.vy = std.f32.min(820.0, s.player.vy + GRAVITY * grav_mult * dt)
+    s.player.vy = std.f32.min(656.0, s.player.vy + GRAVITY * grav_mult * dt)
 
     move_and_collide_x(mut s, dt)
     events = events | move_and_collide_y(mut s, dt)
 
     let abs_vx = if s.player.vx < 0.0 { -s.player.vx } else { s.player.vx }
     if s.player.mounted == 1 {
-        if s.player.on_ground == 1 && abs_vx > 45.0 {
+        if s.player.on_ground == 1 && abs_vx > 36.0 {
             s.player.gallop_cycle = s.player.gallop_cycle + dt * (abs_vx / 26.0)
-            s.player.run_cycle = s.player.run_cycle + dt * 9.0
+            s.player.run_cycle = s.player.run_cycle + dt * 7.2
             s.player.step_accum = s.player.step_accum + dt
             if s.player.step_accum >= CAMEL_STEP_INTERVAL {
                 s.player.step_accum = s.player.step_accum - CAMEL_STEP_INTERVAL
                 events = events | EVENT_CAMEL_STEP
             }
         } else {
-            s.player.gallop_cycle = s.player.gallop_cycle + dt * 4.5
+            s.player.gallop_cycle = s.player.gallop_cycle + dt * 3.6
         }
-    } else if s.player.on_ground == 1 && abs_vx > 45.0 {
-        s.player.run_cycle = s.player.run_cycle + dt * 11.5 * (abs_vx / MOVE_SPEED)
+    } else if s.player.on_ground == 1 && abs_vx > 36.0 {
+        s.player.run_cycle = s.player.run_cycle + dt * 9.2 * (abs_vx / MOVE_SPEED)
         s.player.step_accum = s.player.step_accum + dt
         if s.player.step_accum >= STEP_INTERVAL {
             s.player.step_accum = s.player.step_accum - STEP_INTERVAL

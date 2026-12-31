@@ -88,6 +88,9 @@ pub fn add_enemy(mut s: GameState, kind: u32, x: f32, y: f32, pmin: f32, pmax: f
             boss_phase: if kind == ENEMY_GOLIATH { 1 } else { 0 }
             turn_cd: 0.0
             drop_dir: 0
+            death_state: DEATH_ALIVE
+            death_timer: 0.0
+            hp_bar_timer: 0.0
         }
         if kind == ENEMY_GOLIATH {
             s.boss_index = idx.to_i32()
@@ -160,7 +163,10 @@ pub fn respawn_at_checkpoint(mut s: GameState) -> u32 {
     s.player.knockback_timer = 0.0
     s.player.attack_state = ATK_NONE
     s.player.charge_time = 0.0
+    s.player.charge_ratio = 0.0
     s.player.charge_notified = 0
+    s.player.death_state = DEATH_ALIVE
+    s.player.death_timer = 0.0
     s.player.squash_x = 1.0
     s.player.squash_y = 1.0
     s.player.mounted = if s.stage_id == STAGE_CAMEL { 1 } else { 0 }

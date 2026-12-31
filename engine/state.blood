@@ -200,6 +200,19 @@ pub const HITSTOP_HEAVY: f32 = 0.065
 pub const HITSTOP_BOSS: f32 = 0.085
 pub const HITSTOP_LIGHT: f32 = 0.032
 
+// v0.8.0 Death states, timings, HP bar visibility, sling straight-line range, and speed scale
+pub const DEATH_ALIVE: u32 = 0
+pub const DEATH_DYING_NORMAL: u32 = 1
+pub const DEATH_DYING_SPECIAL: u32 = 2
+pub const DEATH_NORMAL_DURATION: f32 = 1.05
+pub const DEATH_SPECIAL_XRAY_TIME: f32 = 0.30
+pub const DEATH_SPECIAL_DURATION: f32 = 0.72
+pub const PLAYER_DEATH_DURATION: f32 = 1.05
+pub const ENEMY_HP_BAR_DURATION: f32 = 5.0
+pub const SLING_FLAT_RANGE: f32 = 280.0
+pub const SLING_CHARGED_FLAT_RANGE: f32 = 450.0
+pub const SPEED_SCALE: f32 = 0.80
+
 // Fixed pool capacities
 pub const MAX_PLATFORMS: u64 = 56
 pub const MAX_HAZARDS: u64 = 12
@@ -249,7 +262,7 @@ pub struct WaterPickup {
     pub bob_phase: f32
 }
 
-// 80 bytes (20 x 4B)
+// 92 bytes (23 x 4B)
 @repr(C) @derive(Copy)
 pub struct Enemy {
     pub active: u32
@@ -272,9 +285,12 @@ pub struct Enemy {
     pub boss_phase: u32
     pub turn_cd: f32
     pub drop_dir: i32
+    pub death_state: u32
+    pub death_timer: f32
+    pub hp_bar_timer: f32
 }
 
-// 40 bytes (10 x 4B)
+// 48 bytes (12 x 4B)
 @repr(C) @derive(Copy)
 pub struct Shockwave {
     pub active: u32
@@ -287,9 +303,11 @@ pub struct Shockwave {
     pub damage: i32
     pub life: f32
     pub hit_mask: u32
+    pub travel_dist: f32
+    pub flat_range: f32
 }
 
-// 144 bytes (36 x 4B)
+// 156 bytes (39 x 4B)
 @repr(C)
 pub struct Player {
     pub x: f32
@@ -328,9 +346,12 @@ pub struct Player {
     pub smooth_stones: u32
     pub sword_unlocked: u32
     pub creek_collected: u32
+    pub death_state: u32
+    pub death_timer: f32
+    pub charge_ratio: f32
 }
 
-// Flat ABI snapshot shared with browser host (exact 4512 bytes, 4-byte aligned)
+// Flat ABI snapshot shared with browser host (exact 4916 bytes, 4-byte aligned)
 @repr(C)
 pub struct GameState {
     pub phase: u32                    // 0
@@ -361,29 +382,29 @@ pub struct GameState {
     pub spear_plat_timer: f32         // 100
     pub creek_x: f32                  // 104
     pub boss_phase: u32               // 108
-    pub player: Player                // 112..256
-    pub platforms: [Platform; 56]     // 256..1376
-    pub hazards: [Hazard; 12]         // 1376..1616
-    pub altars: [Altar; 3]            // 1616..1688
-    pub waters: [WaterPickup; 18]     // 1688..2048
-    pub enemies: [Enemy; 22]          // 2048..3808
-    pub waves: [Shockwave; 16]        // 3808..4448
-    pub pray_timer: f32               // 4448
-    pub pray_altar_idx: i32           // 4452
-    pub near_altar_idx: i32           // 4456
-    pub fire_pillar_timer: f32        // 4460
-    pub fire_pillar_x: f32            // 4464
-    pub embedded_spear_active: u32    // 4468
-    pub embedded_spear_x: f32         // 4472
-    pub embedded_spear_y: f32         // 4476
-    pub embedded_spear_dir: i32       // 4480
-    pub embedded_spear_timer: f32     // 4484
-    pub goliath_forehead_open: u32    // 4488
-    pub goliath_is_stunned: u32       // 4492
-    pub last_damage_value: i32        // 4496
-    pub last_damage_x: f32            // 4500
-    pub last_damage_y: f32            // 4504
-    pub last_damage_flags: u32        // 4508
+    pub player: Player                // 112..268
+    pub platforms: [Platform; 56]     // 268..1388
+    pub hazards: [Hazard; 12]         // 1388..1628
+    pub altars: [Altar; 3]            // 1628..1700
+    pub waters: [WaterPickup; 18]     // 1700..2060
+    pub enemies: [Enemy; 22]          // 2060..4084
+    pub waves: [Shockwave; 16]        // 4084..4852
+    pub pray_timer: f32               // 4852
+    pub pray_altar_idx: i32           // 4856
+    pub near_altar_idx: i32           // 4860
+    pub fire_pillar_timer: f32        // 4864
+    pub fire_pillar_x: f32            // 4868
+    pub embedded_spear_active: u32    // 4872
+    pub embedded_spear_x: f32         // 4876
+    pub embedded_spear_y: f32         // 4880
+    pub embedded_spear_dir: i32       // 4884
+    pub embedded_spear_timer: f32     // 4888
+    pub goliath_forehead_open: u32    // 4892
+    pub goliath_is_stunned: u32       // 4896
+    pub last_damage_value: i32        // 4900
+    pub last_damage_x: f32            // 4904
+    pub last_damage_y: f32            // 4908
+    pub last_damage_flags: u32        // 4912
 }
 
 pub fn empty_platform() -> Platform {
@@ -424,6 +445,9 @@ pub fn empty_enemy() -> Enemy {
         boss_phase: 0
         turn_cd: 0.0
         drop_dir: 0
+        death_state: DEATH_ALIVE
+        death_timer: 0.0
+        hp_bar_timer: 0.0
     }
 }
 
@@ -439,6 +463,8 @@ pub fn empty_wave() -> Shockwave {
         damage: 0
         life: 0.0
         hit_mask: 0
+        travel_dist: 0.0
+        flat_range: 0.0
     }
 }
 
@@ -480,6 +506,9 @@ pub fn default_player() -> Player {
         smooth_stones: 0
         sword_unlocked: 0
         creek_collected: 0
+        death_state: DEATH_ALIVE
+        death_timer: 0.0
+        charge_ratio: 0.0
     }
 }
 

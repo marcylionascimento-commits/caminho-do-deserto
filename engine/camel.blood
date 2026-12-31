@@ -1,24 +1,24 @@
 namespace deserto
 
-// Camel mount tuning for Stage 2: "A Mensagem ao Acampamento" (3 continuous acts)
-pub const CAMEL_ACT1_CRUISE: f32 = 310.0
-pub const CAMEL_ACT1_SPRINT: f32 = 400.0
-pub const CAMEL_ACT1_BRAKE: f32 = 205.0
+// Camel mount tuning for Stage 2: "A Mensagem ao Acampamento" (3 continuous acts) - 0.80x speed
+pub const CAMEL_ACT1_CRUISE: f32 = 248.0
+pub const CAMEL_ACT1_SPRINT: f32 = 320.0
+pub const CAMEL_ACT1_BRAKE: f32 = 164.0
 
-pub const CAMEL_ACT2_CRUISE: f32 = 385.0
-pub const CAMEL_ACT2_SPRINT: f32 = 485.0
-pub const CAMEL_ACT2_BRAKE: f32 = 250.0
+pub const CAMEL_ACT2_CRUISE: f32 = 308.0
+pub const CAMEL_ACT2_SPRINT: f32 = 388.0
+pub const CAMEL_ACT2_BRAKE: f32 = 200.0
 
-pub const CAMEL_ACT3_CRUISE: f32 = 445.0
-pub const CAMEL_ACT3_SPRINT: f32 = 545.0
-pub const CAMEL_ACT3_BRAKE: f32 = 295.0
+pub const CAMEL_ACT3_CRUISE: f32 = 356.0
+pub const CAMEL_ACT3_SPRINT: f32 = 436.0
+pub const CAMEL_ACT3_BRAKE: f32 = 236.0
 
-pub const CAMEL_CRUISE_SPEED: f32 = 310.0
-pub const CAMEL_SPRINT_SPEED: f32 = 400.0
-pub const CAMEL_BRAKE_SPEED: f32 = 205.0
-pub const CAMEL_ACCEL: f32 = 1750.0
-pub const CAMEL_JUMP_VY: f32 = -705.0
-pub const CAMEL_STEP_INTERVAL: f32 = 0.16
+pub const CAMEL_CRUISE_SPEED: f32 = 248.0
+pub const CAMEL_SPRINT_SPEED: f32 = 320.0
+pub const CAMEL_BRAKE_SPEED: f32 = 164.0
+pub const CAMEL_ACCEL: f32 = 1120.0
+pub const CAMEL_JUMP_VY: f32 = -564.0
+pub const CAMEL_STEP_INTERVAL: f32 = 0.20
 pub const OASIS_STAMINA_RESTORE: f32 = 55.0
 
 pub fn camel_act_for_x(x: f32) -> u32 {

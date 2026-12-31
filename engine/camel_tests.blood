@@ -90,7 +90,7 @@ test "mounted combat hits enemies while galloping with staff and anointed stone"
     assert (ev_stone & EVENT_ANOINTED_STONE) != 0
     assert s.waves[0].active == 1
     assert s.waves[0].kind == PROJ_ANOINTED_STONE
-    assert s.waves[0].vx > 780.0
+    assert s.waves[0].vx > 660.0
 }
 
 test "stage one spring refreshes stamina once and mounting camel completes stage" {

@@ -1,9 +1,23 @@
-// Pure ES module bridging Blood WebAssembly (4512-byte GameState ABI) <-> Three.js 2.5D.
+// Pure ES module bridging Blood WebAssembly (4916-byte GameState ABI) <-> Three.js 2.5D.
 // Zero DOM/Three.js dependencies so Node unit tests can import and validate directly.
 
-export const EXPECTED_STATE_SIZE = 4512;
+export const EXPECTED_STATE_SIZE = 4916;
 export const GROUND_Y = 440;
 export const WORLD_SCALE = 1 / 48; // 48 Blood px = 1 Three.js world unit
+
+export const MOVE_SPEED = 209.6;
+export const CHARGE_WALK_SCALE = 0.58;
+export const SLING_FLAT_RANGE = 280;
+export const SLING_CHARGED_FLAT_RANGE = 450;
+
+export const DEATH_ALIVE = 0;
+export const DEATH_DYING_NORMAL = 1;
+export const DEATH_DYING_SPECIAL = 2;
+export const DEATH_NORMAL_DURATION = 1.05;
+export const DEATH_SPECIAL_XRAY_TIME = 0.30;
+export const DEATH_SPECIAL_DURATION = 0.72;
+export const PLAYER_DEATH_DURATION = 1.05;
+export const ENEMY_HP_BAR_DURATION = 5.0;
 
 export const STAGE_BETHLEHEM = 1;
 export const STAGE_CAMEL = 2;
@@ -180,7 +194,13 @@ export function bloodToWorldInto(bx, by, out) {
 
 function createEmptyState() {
   return {
-    player: { equipped_weapon: 'STAFF' },
+    player: {
+      equipped_weapon: 'STAFF',
+      is_charging: false,
+      charge_ratio: 0,
+      death_state: DEATH_ALIVE,
+      death_timer: 0,
+    },
     platforms: [],
     hazards: [],
     altars: [],
@@ -197,9 +217,11 @@ function createEmptyState() {
       slot: 0, active: 0, kind: 0, x: 0, y: 0, vx: 0, vy: 0, onGround: 0, facing: -1,
       patrolMin: 0, patrolMax: 0, hp: 0, maxHp: 0, aiState: 0, stateTimer: 0,
       hitFlash: 0, didHit: 0, jumpCd: 0, bossPhase: 0, turnCd: 0, dropDir: 0,
+      death_state: DEATH_ALIVE, death_timer: 0, deathState: DEATH_ALIVE, deathTimer: 0, hpBarTimer: 0,
     })),
     _wavePool: Array.from({ length: 16 }, () => ({
       slot: 0, active: 0, kind: 0, x: 0, y: 0, vx: 0, vy: 0, radius: 0, damage: 0, life: 0, hitMask: 0,
+      travelDist: 0, flatRange: 0,
     })),
   };
 }
@@ -275,11 +297,18 @@ export function decodeGameState(buffer, byteOffset = 0, out = null) {
   p.smoothStones = dv.getUint32(244, true);
   p.swordUnlocked = dv.getUint32(248, true);
   p.creekCollected = dv.getUint32(252, true);
+  p.death_state = dv.getUint32(256, true);
+  p.death_timer = dv.getFloat32(260, true);
+  p.charge_ratio = dv.getFloat32(264, true);
+  p.is_charging = p.attackState === ATK_CHARGE;
+  p.deathState = p.death_state;
+  p.deathTimer = p.death_timer;
+  p.chargeRatio = p.charge_ratio;
 
   s.platforms.length = 0;
   const platLim = Math.min(56, s.platformCount);
   for (let i = 0; i < platLim; i += 1) {
-    const o = 256 + i * 20;
+    const o = 268 + i * 20;
     const dst = s._platPool[i];
     dst.x = dv.getFloat32(o, true);
     dst.y = dv.getFloat32(o + 4, true);
@@ -292,7 +321,7 @@ export function decodeGameState(buffer, byteOffset = 0, out = null) {
   s.hazards.length = 0;
   const hazLim = Math.min(12, s.hazardCount);
   for (let i = 0; i < hazLim; i += 1) {
-    const o = 1376 + i * 20;
+    const o = 1388 + i * 20;
     const dst = s._hazardPool[i];
     dst.active = dv.getUint32(o, true);
     dst.x = dv.getFloat32(o + 4, true);
@@ -305,7 +334,7 @@ export function decodeGameState(buffer, byteOffset = 0, out = null) {
   s.altars.length = 0;
   const altLim = Math.min(3, s.altarCount);
   for (let i = 0; i < altLim; i += 1) {
-    const o = 1616 + i * 24;
+    const o = 1628 + i * 24;
     const dst = s._altarPool[i];
     dst.active = dv.getUint32(o, true);
     dst.x = dv.getFloat32(o + 4, true);
@@ -319,7 +348,7 @@ export function decodeGameState(buffer, byteOffset = 0, out = null) {
   s.waters.length = 0;
   const watLim = Math.min(18, s.waterCount);
   for (let i = 0; i < watLim; i += 1) {
-    const o = 1688 + i * 20;
+    const o = 1700 + i * 20;
     const dst = s._waterPool[i];
     dst.active = dv.getUint32(o, true);
     dst.kind = dv.getUint32(o + 4, true);
@@ -332,7 +361,7 @@ export function decodeGameState(buffer, byteOffset = 0, out = null) {
   s.enemies.length = 0;
   const maxE = Math.min(22, Math.max(s.enemyCount, 22));
   for (let i = 0; i < maxE; i += 1) {
-    const o = 2048 + i * 80;
+    const o = 2060 + i * 92;
     const active = dv.getUint32(o, true);
     if (!active && i >= s.enemyCount) continue;
     const dst = s._enemyPool[i];
@@ -357,12 +386,17 @@ export function decodeGameState(buffer, byteOffset = 0, out = null) {
     dst.bossPhase = dv.getUint32(o + 68, true);
     dst.turnCd = dv.getFloat32(o + 72, true);
     dst.dropDir = dv.getInt32(o + 76, true);
+    dst.death_state = dv.getUint32(o + 80, true);
+    dst.death_timer = dv.getFloat32(o + 84, true);
+    dst.hpBarTimer = dv.getFloat32(o + 88, true);
+    dst.deathState = dst.death_state;
+    dst.deathTimer = dst.death_timer;
     s.enemies.push(dst);
   }
 
   s.waves.length = 0;
   for (let i = 0; i < 16; i += 1) {
-    const o = 3808 + i * 40;
+    const o = 4084 + i * 48;
     const active = dv.getUint32(o, true);
     if (!active) continue;
     const dst = s._wavePool[i];
@@ -377,29 +411,31 @@ export function decodeGameState(buffer, byteOffset = 0, out = null) {
     dst.damage = dv.getInt32(o + 28, true);
     dst.life = dv.getFloat32(o + 32, true);
     dst.hitMask = dv.getUint32(o + 36, true);
+    dst.travelDist = dv.getFloat32(o + 40, true);
+    dst.flatRange = dv.getFloat32(o + 44, true);
     s.waves.push(dst);
   }
 
-  // Trailing 4448..4512 ABI block: Prayer, Pillar of Fire, Embedded Spear, Goliath Status, Last Damage
-  s.prayTimer = dv.getFloat32(4448, true);
-  s.prayAltarIdx = dv.getInt32(4452, true);
-  s.nearAltarIdx = dv.getInt32(4456, true);
-  s.firePillarTimer = dv.getFloat32(4460, true);
-  s.firePillarX = dv.getFloat32(4464, true);
+  // Trailing 4852..4916 ABI block: Prayer, Pillar of Fire, Embedded Spear, Goliath Status, Last Damage
+  s.prayTimer = dv.getFloat32(4852, true);
+  s.prayAltarIdx = dv.getInt32(4856, true);
+  s.nearAltarIdx = dv.getInt32(4860, true);
+  s.firePillarTimer = dv.getFloat32(4864, true);
+  s.firePillarX = dv.getFloat32(4868, true);
 
-  s.embeddedSpear.active = dv.getUint32(4468, true);
-  s.embeddedSpear.x = dv.getFloat32(4472, true);
-  s.embeddedSpear.y = dv.getFloat32(4476, true);
-  s.embeddedSpear.dir = dv.getInt32(4480, true);
-  s.embeddedSpear.timer = dv.getFloat32(4484, true);
+  s.embeddedSpear.active = dv.getUint32(4872, true);
+  s.embeddedSpear.x = dv.getFloat32(4876, true);
+  s.embeddedSpear.y = dv.getFloat32(4880, true);
+  s.embeddedSpear.dir = dv.getInt32(4884, true);
+  s.embeddedSpear.timer = dv.getFloat32(4888, true);
 
-  s.goliathForeheadOpen = dv.getUint32(4488, true);
-  s.goliathIsStunned = dv.getUint32(4492, true);
+  s.goliathForeheadOpen = dv.getUint32(4892, true);
+  s.goliathIsStunned = dv.getUint32(4896, true);
 
-  s.lastDamage.value = dv.getInt32(4496, true);
-  s.lastDamage.x = dv.getFloat32(4500, true);
-  s.lastDamage.y = dv.getFloat32(4504, true);
-  s.lastDamage.flags = dv.getUint32(4508, true);
+  s.lastDamage.value = dv.getInt32(4900, true);
+  s.lastDamage.x = dv.getFloat32(4904, true);
+  s.lastDamage.y = dv.getFloat32(4908, true);
+  s.lastDamage.flags = dv.getUint32(4912, true);
 
   return s;
 }
@@ -424,7 +460,7 @@ export class BloodWasmBridge {
     this.fallbackMode = false;
   }
 
-  async init(wasmUrl = 'game.wasm?v=0.7.0-4512', inlineBase64 = null) {
+  async init(wasmUrl = 'game.wasm?v=0.8.0-4916', inlineBase64 = null) {
     const imports = {
       env: {},
     };

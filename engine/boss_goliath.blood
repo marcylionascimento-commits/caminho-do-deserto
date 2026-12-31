@@ -100,9 +100,9 @@ priv fn spawn_rockfall(mut s: GameState, target_x: f32) {
     let min_x: f32 = if s.stage_id == STAGE_VALLEY { GOLIATH_ARENA_LOCK_X + 90.0 } else { 90.0 }
     let max_x: f32 = if s.stage_id == STAGE_VALLEY { VALLEY_LEVEL_WIDTH - 140.0 } else { active_level_width(s) - 140.0 }
     let base_x = std.f32.clamp(target_x, min_x, max_x)
-    let _ = spawn_projectile(mut s, PROJ_FALLING_ROCK, base_x - 160.0, 24.0, 0.0, 60.0, 18.0, GOLIATH_ROCK_DAMAGE, 2.2)
-    let _ = spawn_projectile(mut s, PROJ_FALLING_ROCK, base_x, -26.0, 0.0, 50.0, 18.0, GOLIATH_ROCK_DAMAGE, 2.4)
-    let _ = spawn_projectile(mut s, PROJ_FALLING_ROCK, base_x + 170.0, 10.0, 0.0, 55.0, 18.0, GOLIATH_ROCK_DAMAGE, 2.3)
+    let _ = spawn_projectile(mut s, PROJ_FALLING_ROCK, base_x - 160.0, 24.0, 0.0, 48.0, 18.0, GOLIATH_ROCK_DAMAGE, 2.5)
+    let _ = spawn_projectile(mut s, PROJ_FALLING_ROCK, base_x, -26.0, 0.0, 40.0, 18.0, GOLIATH_ROCK_DAMAGE, 2.7)
+    let _ = spawn_projectile(mut s, PROJ_FALLING_ROCK, base_x + 170.0, 10.0, 0.0, 44.0, 18.0, GOLIATH_ROCK_DAMAGE, 2.6)
 }
 
 priv fn sync_goliath_status(mut s: GameState, state: u32) {
@@ -165,7 +165,7 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
         s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
         s.enemies[i].state_timer = s.enemies[i].state_timer - dt
         if s.enemies[i].state_timer <= 0.0 {
-            let dash_spd: f32 = 330.0 + phase.to_f32() * 30.0
+            let dash_spd: f32 = 264.0 + phase.to_f32() * 24.0
             s.enemies[i].ai_state = AI_SPEAR_DASH
             s.enemies[i].state_timer = 0.38
             s.enemies[i].did_hit = 0
@@ -202,7 +202,7 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
         s.enemies[i].facing = if dx >= 0.0 { 1 } else { -1 }
         s.enemies[i].state_timer = s.enemies[i].state_timer - dt
         if s.enemies[i].state_timer <= 0.0 {
-            let bash_spd: f32 = 270.0 + phase.to_f32() * 25.0
+            let bash_spd: f32 = 216.0 + phase.to_f32() * 20.0
             s.enemies[i].ai_state = AI_SHIELD_CHARGE
             s.enemies[i].state_timer = 0.52
             s.enemies[i].did_hit = 0
@@ -223,7 +223,7 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
         if s.enemies[i].did_hit == 0 && adx < 88.0 && ady < 92.0 {
             s.enemies[i].did_hit = 1
             events = events | apply_player_damage(mut s, GOLIATH_SHIELD_DAMAGE, s.enemies[i].x)
-            s.player.vx = s.enemies[i].facing.to_f32() * 340.0
+            s.player.vx = s.enemies[i].facing.to_f32() * 272.0
         }
         if s.enemies[i].state_timer <= 0.0 {
             s.enemies[i].ai_state = AI_SHIELD_RECOVERY
@@ -257,11 +257,11 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
                 PROJ_BOSS_SPEAR,
                 s.enemies[i].x + dir * 32.0,
                 s.enemies[i].y - 72.0,
-                dir * 430.0,
-                -90.0,
+                dir * 344.0,
+                -72.0,
                 14.0,
                 GOLIATH_SPEAR_DAMAGE,
-                1.60
+                1.85
             )
             s.enemies[i].ai_state = AI_COOLDOWN
             s.enemies[i].state_timer = 0.78
@@ -278,7 +278,7 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
         s.enemies[i].state_timer = s.enemies[i].state_timer - dt
         if s.enemies[i].state_timer <= 0.0 {
             let dir = s.enemies[i].facing.to_f32()
-            let wave_spd: f32 = if phase == 3 { 390.0 } else if phase == 2 { 345.0 } else { 300.0 }
+            let wave_spd: f32 = if phase == 3 { 312.0 } else if phase == 2 { 276.0 } else { 240.0 }
             let _ = spawn_projectile(
                 mut s,
                 PROJ_BOSS_WAVE,
@@ -288,7 +288,7 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
                 0.0,
                 21.0,
                 GOLIATH_WAVE_DAMAGE,
-                1.75
+                2.10
             )
             s.enemies[i].ai_state = AI_COOLDOWN
             s.enemies[i].state_timer = 0.85
@@ -369,7 +369,7 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
             s.enemies[i].vx = 0.0
             sync_goliath_status(mut s, AI_ROCK_TELEGRAPH)
         } else {
-            let walk_spd: f32 = if phase == 3 { 112.0 } else if phase == 2 { 92.0 } else { 76.0 }
+            let walk_spd: f32 = if phase == 3 { 89.6 } else if phase == 2 { 73.6 } else { 60.8 }
             s.enemies[i].vx = s.enemies[i].facing.to_f32() * walk_spd
             s.enemies[i].x = std.f32.clamp(
                 s.enemies[i].x + s.enemies[i].vx * dt,
@@ -378,7 +378,7 @@ pub fn update_goliath(mut s: GameState, i: u64, dt: f32) -> u32 {
             )
         }
     } else {
-        let walk_spd: f32 = if phase == 3 { 112.0 } else if phase == 2 { 92.0 } else { 76.0 }
+        let walk_spd: f32 = if phase == 3 { 89.6 } else if phase == 2 { 73.6 } else { 60.8 }
         s.enemies[i].vx = s.enemies[i].facing.to_f32() * walk_spd
         s.enemies[i].x = std.f32.clamp(
             s.enemies[i].x + s.enemies[i].vx * dt,

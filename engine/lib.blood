@@ -132,6 +132,9 @@ pub fn spawn_enemy_sandbox(mut s: GameState, kind: u32, x: f32, y: f32) -> i32 {
         boss_phase: if kind == ENEMY_GOLIATH { 1 } else { 0 }
         turn_cd: 0.0
         drop_dir: 0
+        death_state: DEATH_ALIVE
+        death_timer: 0.0
+        hp_bar_timer: 0.0
     }
 
     if idx + 1 > s.enemy_count.to_u64() {
@@ -234,8 +237,8 @@ pub fn game_cast_special(mut s: GameState) -> u32 {
     cast_anointing_wave(mut s)
 }
 
-test "game_state_size matches 4512-byte ABI and hitstop pauses simulation cleanly" {
-    assert game_state_size() == 4512
+test "game_state_size matches 4916-byte ABI and hitstop pauses simulation cleanly" {
+    assert game_state_size() == 4916
     assert std.mem.align_of<GameState>() == 4
 
     let s = fresh_state()
