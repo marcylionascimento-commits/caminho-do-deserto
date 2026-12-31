@@ -11,8 +11,8 @@
     CampaignFlow,
   } = window.CaminhoDeserto;
 
-  const EXPECTED_STATE_SIZE = 4512;
-  const WASM_URL = 'game.wasm?v=0.7.0-4512';
+  const EXPECTED_STATE_SIZE = 4916;
+  const WASM_URL = 'game.wasm?v=0.8.0-4916';
 
   const PHASE_READY = 0;
   const PHASE_PLAYING = 1;
@@ -200,6 +200,7 @@
       chargeTime: 0, squashX: 1, squashY: 1, runCycle: 0,
       mounted: 0, gallopCycle: 0, mountAnim: 0,
       smoothStones: 0, swordUnlocked: 0, creekCollected: 0,
+      deathState: 0, deathTimer: 0, chargeRatio: 0,
     },
     platforms: Array.from({ length: 56 }, () => ({ x: 0, y: 0, w: 0, h: 0, kind: 0 })),
     hazards: Array.from({ length: 12 }, () => ({ active: 0, x: 0, y: 0, w: 0, h: 0 })),
@@ -208,8 +209,9 @@
     enemies: Array.from({ length: 22 }, () => ({
       active: 0, kind: 0, x: 0, y: 0, vx: 0, vy: 0, onGround: 1, facing: -1,
       hp: 0, maxHp: 0, aiState: 0, hitFlash: 0, bossPhase: 0,
+      deathState: 0, deathTimer: 0, hpBarTimer: 0,
     })),
-    waves: Array.from({ length: 16 }, () => ({ active: 0, kind: 0, x: 0, y: 0, vx: 0, vy: 0, radius: 0 })),
+    waves: Array.from({ length: 16 }, () => ({ active: 0, kind: 0, x: 0, y: 0, vx: 0, vy: 0, radius: 0, travelDist: 0, flatRange: 0 })),
   };
 
   const keysHeld = { left: false, right: false, jump: false, attack: false };
@@ -414,9 +416,12 @@
     p.smoothStones = dv.getUint32(244, true);
     p.swordUnlocked = dv.getUint32(248, true);
     p.creekCollected = dv.getUint32(252, true);
+    p.deathState = dv.getUint32(256, true);
+    p.deathTimer = dv.getFloat32(260, true);
+    p.chargeRatio = dv.getFloat32(264, true);
 
     for (let i = 0; i < snapshot.platformCount; i++) {
-      const o = 256 + i * 20;
+      const o = 268 + i * 20;
       const pl = snapshot.platforms[i];
       pl.x = dv.getFloat32(o, true);
       pl.y = dv.getFloat32(o + 4, true);
@@ -425,7 +430,7 @@
       pl.kind = dv.getUint32(o + 16, true);
     }
     for (let i = 0; i < snapshot.hazardCount; i++) {
-      const o = 1376 + i * 20;
+      const o = 1388 + i * 20;
       const hz = snapshot.hazards[i];
       hz.active = dv.getUint32(o, true);
       hz.x = dv.getFloat32(o + 4, true);
@@ -434,7 +439,7 @@
       hz.h = dv.getFloat32(o + 16, true);
     }
     for (let i = 0; i < snapshot.altarCount; i++) {
-      const o = 1616 + i * 24;
+      const o = 1628 + i * 24;
       const a = snapshot.altars[i];
       a.active = dv.getUint32(o, true);
       a.x = dv.getFloat32(o + 4, true);
@@ -444,7 +449,7 @@
       a.glowTimer = dv.getFloat32(o + 20, true);
     }
     for (let i = 0; i < snapshot.waterCount; i++) {
-      const o = 1688 + i * 20;
+      const o = 1700 + i * 20;
       const w = snapshot.waters[i];
       w.active = dv.getUint32(o, true);
       w.kind = dv.getUint32(o + 4, true);
@@ -453,7 +458,7 @@
       w.bobPhase = dv.getFloat32(o + 16, true);
     }
     for (let i = 0; i < snapshot.enemyCount; i++) {
-      const o = 2048 + i * 80;
+      const o = 2060 + i * 92;
       const e = snapshot.enemies[i];
       e.active = dv.getUint32(o, true);
       e.kind = dv.getUint32(o + 4, true);
@@ -468,9 +473,12 @@
       e.aiState = dv.getUint32(o + 48, true);
       e.hitFlash = dv.getFloat32(o + 56, true);
       e.bossPhase = dv.getUint32(o + 68, true);
+      e.deathState = dv.getUint32(o + 80, true);
+      e.deathTimer = dv.getFloat32(o + 84, true);
+      e.hpBarTimer = dv.getFloat32(o + 88, true);
     }
     for (let i = 0; i < 16; i++) {
-      const o = 3808 + i * 40;
+      const o = 4084 + i * 48;
       const wv = snapshot.waves[i];
       wv.active = dv.getUint32(o, true);
       wv.kind = dv.getUint32(o + 4, true);
@@ -479,24 +487,26 @@
       wv.vx = dv.getFloat32(o + 16, true);
       wv.vy = dv.getFloat32(o + 20, true);
       wv.radius = dv.getFloat32(o + 24, true);
+      wv.travelDist = dv.getFloat32(o + 40, true);
+      wv.flatRange = dv.getFloat32(o + 44, true);
     }
 
-    snapshot.prayTimer = dv.getFloat32(4448, true);
-    snapshot.prayAltarIdx = dv.getInt32(4452, true);
-    snapshot.nearAltarIdx = dv.getInt32(4456, true);
-    snapshot.firePillarTimer = dv.getFloat32(4460, true);
-    snapshot.firePillarX = dv.getFloat32(4464, true);
-    snapshot.embeddedSpear.active = dv.getUint32(4468, true);
-    snapshot.embeddedSpear.x = dv.getFloat32(4472, true);
-    snapshot.embeddedSpear.y = dv.getFloat32(4476, true);
-    snapshot.embeddedSpear.dir = dv.getInt32(4480, true);
-    snapshot.embeddedSpear.timer = dv.getFloat32(4484, true);
-    snapshot.goliathForeheadOpen = dv.getUint32(4488, true);
-    snapshot.goliathIsStunned = dv.getUint32(4492, true);
-    snapshot.lastDamage.value = dv.getInt32(4496, true);
-    snapshot.lastDamage.x = dv.getFloat32(4500, true);
-    snapshot.lastDamage.y = dv.getFloat32(4504, true);
-    snapshot.lastDamage.flags = dv.getUint32(4508, true);
+    snapshot.prayTimer = dv.getFloat32(4852, true);
+    snapshot.prayAltarIdx = dv.getInt32(4856, true);
+    snapshot.nearAltarIdx = dv.getInt32(4860, true);
+    snapshot.firePillarTimer = dv.getFloat32(4864, true);
+    snapshot.firePillarX = dv.getFloat32(4868, true);
+    snapshot.embeddedSpear.active = dv.getUint32(4872, true);
+    snapshot.embeddedSpear.x = dv.getFloat32(4876, true);
+    snapshot.embeddedSpear.y = dv.getFloat32(4880, true);
+    snapshot.embeddedSpear.dir = dv.getInt32(4884, true);
+    snapshot.embeddedSpear.timer = dv.getFloat32(4888, true);
+    snapshot.goliathForeheadOpen = dv.getUint32(4892, true);
+    snapshot.goliathIsStunned = dv.getUint32(4896, true);
+    snapshot.lastDamage.value = dv.getInt32(4900, true);
+    snapshot.lastDamage.x = dv.getFloat32(4904, true);
+    snapshot.lastDamage.y = dv.getFloat32(4908, true);
+    snapshot.lastDamage.flags = dv.getUint32(4912, true);
   }
 
   function handleEvents(ev) {

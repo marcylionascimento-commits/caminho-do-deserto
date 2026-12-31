@@ -1,10 +1,10 @@
 namespace deserto
 
-pub const GRAVITY_ENEMY: f32 = 1520.0
-pub const ENEMY_JUMP_GAP_VY: f32 = -530.0
-pub const ENEMY_JUMP_UP_VY: f32 = -595.0
-pub const LION_JUMP_UP_VY: f32 = -640.0
-pub const BEAR_JUMP_UP_VY: f32 = -555.0
+pub const GRAVITY_ENEMY: f32 = 972.8
+pub const ENEMY_JUMP_GAP_VY: f32 = -424.0
+pub const ENEMY_JUMP_UP_VY: f32 = -476.0
+pub const LION_JUMP_UP_VY: f32 = -512.0
+pub const BEAR_JUMP_UP_VY: f32 = -444.0
 pub const ENEMY_DEADZONE_X: f32 = 24.0
 pub const ENEMY_TURN_COOLDOWN: f32 = 0.35
 pub const ENEMY_MAX_JUMP_DIST: f32 = 175.0
@@ -106,7 +106,7 @@ pub fn step_enemy_physics(mut s: GameState, i: u64, dt: f32) {
     }
 
     let prev_y = s.enemies[i].y
-    s.enemies[i].vy = std.f32.min(820.0, s.enemies[i].vy + GRAVITY_ENEMY * dt)
+    s.enemies[i].vy = std.f32.min(656.0, s.enemies[i].vy + GRAVITY_ENEMY * dt)
     let max_x = active_level_width(s) - 24.0
     s.enemies[i].x = std.f32.clamp(s.enemies[i].x + s.enemies[i].vx * dt, 24.0, max_x)
     let next_y = prev_y + s.enemies[i].vy * dt
@@ -135,9 +135,14 @@ pub fn step_enemy_physics(mut s: GameState, i: u64, dt: f32) {
     }
 
     if s.enemies[i].y > PIT_Y + 40.0 {
+        if s.enemies[i].death_state == DEATH_ALIVE {
+            s.defeated_count = s.defeated_count + 1
+        }
         s.enemies[i].active = 0
         s.enemies[i].hp = 0
-        s.defeated_count = s.defeated_count + 1
+        s.enemies[i].death_state = DEATH_ALIVE
+        s.enemies[i].death_timer = 0.0
+        s.enemies[i].hp_bar_timer = 0.0
     }
 }
 
@@ -182,17 +187,17 @@ priv fn update_archer(mut s: GameState, i: u64, dt: f32) -> u32 {
         step_enemy_physics(mut s, i, dt)
         if s.enemies[i].state_timer <= 0.0 {
             let dir = s.enemies[i].facing.to_f32()
-            let dist_vy: f32 = if dy > 45.0 { 70.0 } else if dy < -45.0 { -130.0 } else { -25.0 }
+            let dist_vy: f32 = if dy > 45.0 { 56.0 } else if dy < -45.0 { -104.0 } else { -20.0 }
             let _ = spawn_projectile(
                 mut s,
                 PROJ_ENEMY_JAVELIN,
                 s.enemies[i].x + dir * 20.0,
                 s.enemies[i].y - 34.0,
-                dir * 380.0,
+                dir * 304.0,
                 dist_vy,
                 9.0,
                 ARCHER_DAMAGE,
-                1.65
+                2.05
             )
             s.enemies[i].ai_state = AI_COOLDOWN
             s.enemies[i].state_timer = 1.25
@@ -214,8 +219,8 @@ priv fn update_archer(mut s: GameState, i: u64, dt: f32) -> u32 {
     if adx < 120.0 && ady < 68.0 && s.enemies[i].on_ground == 1 && s.enemies[i].jump_cd <= 0.0 {
         let retreat: f32 = if dx >= 0.0 { -1.0 } else { 1.0 }
         if platform_under(s, s.enemies[i].x + retreat * 36.0, s.enemies[i].y) {
-            s.enemies[i].vx = retreat * 150.0
-            s.enemies[i].vy = -340.0
+            s.enemies[i].vx = retreat * 120.0
+            s.enemies[i].vy = -272.0
             s.enemies[i].on_ground = 0
             s.enemies[i].jump_cd = 1.4
         } else {
@@ -245,8 +250,8 @@ priv fn update_beast(mut s: GameState, i: u64, dt: f32, is_lion: bool) -> u32 {
     let state = s.enemies[i].ai_state
 
     let aggro: f32 = if is_lion { 460.0 } else { 410.0 }
-    let speed: f32 = if is_lion { 188.0 } else { 126.0 }
-    let pounce_spd: f32 = if is_lion { 355.0 } else { 245.0 }
+    let speed: f32 = if is_lion { 150.4 } else { 100.8 }
+    let pounce_spd: f32 = if is_lion { 284.0 } else { 196.0 }
     let dmg = if is_lion { LION_DAMAGE } else { BEAR_DAMAGE }
     let reach_x: f32 = if is_lion { 68.0 } else { 78.0 }
     let reach_y: f32 = if is_lion { 58.0 } else { 68.0 }
@@ -276,13 +281,13 @@ priv fn update_beast(mut s: GameState, i: u64, dt: f32, is_lion: bool) -> u32 {
             s.enemies[i].did_hit = 0
             if is_lion || adx > 135.0 || dy < -28.0 {
                 s.enemies[i].ai_state = AI_LEAP
-                s.enemies[i].state_timer = 0.72
+                s.enemies[i].state_timer = 0.90
                 s.enemies[i].vx = dir * pounce_spd
                 s.enemies[i].vy = if is_lion { LION_JUMP_UP_VY * 0.80 } else { BEAR_JUMP_UP_VY * 0.78 }
                 s.enemies[i].on_ground = 0
             } else {
                 s.enemies[i].ai_state = AI_ATTACK
-                s.enemies[i].state_timer = 0.30
+                s.enemies[i].state_timer = 0.36
                 s.enemies[i].vx = dir * pounce_spd
             }
         }
@@ -305,11 +310,11 @@ priv fn update_beast(mut s: GameState, i: u64, dt: f32, is_lion: bool) -> u32 {
                     PROJ_BOSS_WAVE,
                     s.enemies[i].x + dir * 24.0,
                     s.enemies[i].y - 14.0,
-                    dir * 260.0,
+                    dir * 208.0,
                     0.0,
                     15.0,
                     16,
-                    0.75
+                    0.94
                 )
                 events = events | EVENT_BOSS_SLAM
             }
@@ -413,8 +418,8 @@ priv fn update_melee_soldier(mut s: GameState, i: u64, dt: f32) -> u32 {
     let is_shield = s.enemies[i].kind == ENEMY_SHIELD
     let aggro_range: f32 = if is_shield { 290.0 } else { 320.0 }
     let attack_range: f32 = if is_shield { 64.0 } else { 72.0 }
-    let pursue_spd: f32 = if is_shield { 92.0 } else { 136.0 }
-    let patrol_spd: f32 = if is_shield { 50.0 } else { 82.0 }
+    let pursue_spd: f32 = if is_shield { 73.6 } else { 108.8 }
+    let patrol_spd: f32 = if is_shield { 40.0 } else { 65.6 }
     let events: u32 = 0
 
     let state = s.enemies[i].ai_state
@@ -443,7 +448,7 @@ priv fn update_melee_soldier(mut s: GameState, i: u64, dt: f32) -> u32 {
             s.enemies[i].ai_state = AI_ATTACK
             s.enemies[i].state_timer = 0.24
             s.enemies[i].did_hit = 0
-            s.enemies[i].vx = s.enemies[i].facing.to_f32() * (if is_shield { 135.0 } else { 188.0 })
+            s.enemies[i].vx = s.enemies[i].facing.to_f32() * (if is_shield { 108.0 } else { 150.4 })
         }
         return 0
     }
@@ -542,18 +547,38 @@ pub fn update_enemies(mut s: GameState, dt: f32) -> u32 {
             if s.enemies[i].hit_flash > 0.0 {
                 s.enemies[i].hit_flash = std.f32.max(0.0, s.enemies[i].hit_flash - dt)
             }
+            if s.enemies[i].hp_bar_timer > 0.0 {
+                s.enemies[i].hp_bar_timer = std.f32.max(0.0, s.enemies[i].hp_bar_timer - dt)
+            }
 
-            let kind = s.enemies[i].kind
-            if kind == ENEMY_ARCHER {
-                events = events | update_archer(mut s, i, dt)
-            } else if kind == ENEMY_GOLIATH {
-                events = events | update_goliath(mut s, i, dt)
-            } else if kind == ENEMY_BEAR {
-                events = events | update_beast(mut s, i, dt, false)
-            } else if kind == ENEMY_LION {
-                events = events | update_beast(mut s, i, dt, true)
+            if s.enemies[i].death_state != DEATH_ALIVE {
+                s.enemies[i].death_timer = s.enemies[i].death_timer - dt
+                if s.enemies[i].death_state == DEATH_DYING_NORMAL {
+                    s.enemies[i].vx = s.enemies[i].vx * std.f32.max(0.0, 1.0 - 6.0 * dt)
+                    step_enemy_physics(mut s, i, dt)
+                } else {
+                    s.enemies[i].vx = 0.0
+                    s.enemies[i].vy = 0.0
+                }
+                if s.enemies[i].death_timer <= 0.0 {
+                    s.enemies[i].active = 0
+                    s.enemies[i].death_state = DEATH_ALIVE
+                    s.enemies[i].death_timer = 0.0
+                    s.enemies[i].hp_bar_timer = 0.0
+                }
             } else {
-                events = events | update_melee_soldier(mut s, i, dt)
+                let kind = s.enemies[i].kind
+                if kind == ENEMY_ARCHER {
+                    events = events | update_archer(mut s, i, dt)
+                } else if kind == ENEMY_GOLIATH {
+                    events = events | update_goliath(mut s, i, dt)
+                } else if kind == ENEMY_BEAR {
+                    events = events | update_beast(mut s, i, dt, false)
+                } else if kind == ENEMY_LION {
+                    events = events | update_beast(mut s, i, dt, true)
+                } else {
+                    events = events | update_melee_soldier(mut s, i, dt)
+                }
             }
         }
     }

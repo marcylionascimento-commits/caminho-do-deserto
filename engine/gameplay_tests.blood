@@ -15,12 +15,25 @@ test "weapon switch toggles staff and sling and sling fires parabolic stone" {
     assert (ev_shot & EVENT_SLING) != 0
     assert s.waves[0].active == 1
     assert s.waves[0].kind == PROJ_SLING_STONE
-    let init_vy = s.waves[0].vy
-    let _ = update_waves(mut s, 0.1)
-    assert s.waves[0].vy > init_vy
+    assert s.waves[0].vy == 0.0
+    assert s.waves[0].flat_range == SLING_FLAT_RANGE
+
+    // Remains completely horizontal before reaching 280px
+    for _ in 0..25 {
+        let _ = update_waves(mut s, 1.0 / 60.0)
+    }
+    assert s.waves[0].travel_dist < SLING_FLAT_RANGE
+    assert s.waves[0].vy == 0.0
+
+    // Drops smoothly once past 280px
+    for _ in 0..25 {
+        let _ = update_waves(mut s, 1.0 / 60.0)
+    }
+    assert s.waves[0].travel_dist >= SLING_FLAT_RANGE
+    assert s.waves[0].vy > 0.0
 }
 
-test "charged sling unleashes straight golden Pedra Ungida" {
+test "charged sling unleashes straight golden Pedra Ungida with 450px flat range" {
     let s = fresh_state()
     build_stage_valley(mut s)
     s.phase = PHASE_PLAYING
@@ -33,8 +46,54 @@ test "charged sling unleashes straight golden Pedra Ungida" {
     let ev_rel = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_RELEASED)
     assert (ev_rel & EVENT_ANOINTED_STONE) != 0
     assert s.waves[0].kind == PROJ_ANOINTED_STONE
-    assert s.waves[0].vy <= 0.0
+    assert s.waves[0].vy == 0.0
+    assert s.waves[0].flat_range == SLING_CHARGED_FLAT_RANGE
     assert s.player.stamina < MAX_STAMINA
+
+    // Clear enemies so the stone flies unobstructed past 450px
+    for i in 0..MAX_ENEMIES {
+        s.enemies[i].active = 0
+    }
+
+    for _ in 0..35 {
+        let _ = update_waves(mut s, 1.0 / 60.0)
+    }
+    assert s.waves[0].active == 1
+    assert s.waves[0].travel_dist < SLING_CHARGED_FLAT_RANGE
+    assert s.waves[0].vy == 0.0
+
+    for _ in 0..20 {
+        let _ = update_waves(mut s, 1.0 / 60.0)
+    }
+    assert s.waves[0].active == 1
+    assert s.waves[0].travel_dist >= SLING_CHARGED_FLAT_RANGE
+    assert s.waves[0].vy > 0.0
+}
+
+test "20 percent speed reduction and charged walk keep charge active at 55-60 percent speed" {
+    let s = fresh_state()
+    build_stage_sandbox(mut s)
+    s.phase = PHASE_PLAYING
+    assert MOVE_SPEED == 209.6
+    assert CHARGE_WALK_SCALE >= 0.55 && CHARGE_WALK_SCALE <= 0.60
+
+    // Run normally right
+    for _ in 0..30 {
+        let _ = update_player(mut s, 1.0 / 60.0, INPUT_RIGHT)
+    }
+    let run_vx = s.player.vx
+    assert run_vx > 205.0 && run_vx <= 210.0
+
+    // Now hold attack while walking right (both Staff and Sling keep charge alive)
+    let _ = update_player(mut s, 1.0 / 60.0, INPUT_RIGHT | INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD)
+    for _ in 0..30 {
+        let _ = update_player(mut s, 1.0 / 60.0, INPUT_RIGHT | INPUT_ATTACK_HELD)
+    }
+    assert s.player.attack_state == ATK_CHARGE
+    assert s.player.charge_ratio >= 0.99
+    let cw_vx = s.player.vx
+    let ratio = cw_vx / MOVE_SPEED
+    assert ratio >= 0.55 && ratio <= 0.60
 }
 
 test "archer telegraphs and fires javelin hitting David through armor first" {

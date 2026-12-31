@@ -6,6 +6,13 @@ import {
   EXPECTED_STATE_SIZE,
   GROUND_Y,
   WORLD_SCALE,
+  MOVE_SPEED,
+  CHARGE_WALK_SCALE,
+  SLING_FLAT_RANGE,
+  SLING_CHARGED_FLAT_RANGE,
+  DEATH_ALIVE,
+  DEATH_DYING_NORMAL,
+  DEATH_DYING_SPECIAL,
   STAGE_SANDBOX,
   STAGE_VALLEY,
   INPUT_RIGHT,
@@ -54,12 +61,12 @@ assert.equal(out.x, 10);
 assert.equal(out.y, 2);
 assert.equal(WORLD_SCALE, 1 / 48);
 
-// 2. Real Blood WASM load & 4512 B ABI check
+// 2. Real Blood WASM load & 4916 B ABI check
 const bridge = new BloodWasmBridge();
 const { instance } = await WebAssembly.instantiate(wasmBytes, { env: {} });
 bridge.bindInstance(instance);
 assert.equal(bridge.exports.game_state_size(), EXPECTED_STATE_SIZE);
-assert.equal(EXPECTED_STATE_SIZE, 4512);
+assert.equal(EXPECTED_STATE_SIZE, 4916);
 
 // 3. Sandbox stage initialization: BOTH altars start unlit
 const s0 = bridge.startSandbox();
@@ -70,6 +77,7 @@ assert.equal(s0.altars[1].activated, 0, 'Altar 1 must start unlit');
 assert.equal(s0.platforms.length, 4, 'Expected 2 ground + 2 suspended ledges');
 assert.equal(s0.player.mounted, 0);
 assert.equal(s0.player.equipped_weapon, 'STAFF');
+assert.equal(s0.player.death_state, DEATH_ALIVE);
 
 // 4. Weapon toggle updates equipped_weapon STAFF <-> SLING
 const evSw1 = bridge.step(1 / 60, INPUT_SWITCH_WEAPON);
@@ -79,25 +87,57 @@ const evSw2 = bridge.step(1 / 60, INPUT_SWITCH_WEAPON);
 assert.ok((evSw2 & EVENT_WEAPON_SWITCH) !== 0);
 assert.equal(bridge.getSnapshot().player.equipped_weapon, 'STAFF');
 
-// 5. Charged attack hold/release reliability (3 consecutive cycles on SLING, isolated from enemy knockback)
+// 5. Charged attack hold/release reliability + straight-line sling flight (450px/280px)
 bridge.step(1 / 60, INPUT_SWITCH_WEAPON); // Equip SLING
 const dvAtk = new DataView(bridge.memory.buffer, bridge.statePtr, EXPECTED_STATE_SIZE);
 for (let i = 0; i < 22; i += 1) {
-  dvAtk.setUint32(2048 + i * 80, 0, true); // deactivate enemy slots for pure charge test
+  dvAtk.setUint32(2060 + i * 92, 0, true); // deactivate enemy slots for pure charge test
 }
 for (let c = 0; c < 3; c += 1) {
   dvAtk.setFloat32(160, 100, true); // full stamina
   bridge.step(1 / 60, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD);
   for (let h = 0; h < 30; h += 1) bridge.step(1 / 60, INPUT_ATTACK_HELD);
+  const sMid = bridge.getSnapshot();
+  assert.equal(sMid.player.is_charging, true);
+  assert.ok(sMid.player.charge_ratio >= 0.99);
   const evRel = bridge.step(1 / 60, INPUT_ATTACK_RELEASED);
   assert.ok((evRel & EVENT_ANOINTED_STONE) !== 0, `Cycle ${c} should unleash charged stone (ev=${evRel})`);
+  const activeWaves = bridge.getSnapshot().waves;
+  const wCharged = activeWaves.reduce((best, w) => (w.travelDist < best.travelDist ? w : best));
+  assert.equal(wCharged.vy, 0, 'Charged stone must launch horizontally (vy == 0)');
+  assert.equal(wCharged.flatRange, SLING_CHARGED_FLAT_RANGE);
   for (let r = 0; r < 20; r += 1) bridge.step(1 / 60, 0);
 }
-// Short hold (< 0.45s) fires quick stone
+// Short hold (< 0.45s) fires quick stone with 280px flat range
 bridge.step(1 / 60, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD);
 for (let h = 0; h < 8; h += 1) bridge.step(1 / 60, INPUT_ATTACK_HELD);
 const evQuick = bridge.step(1 / 60, INPUT_ATTACK_RELEASED);
 assert.ok((evQuick & EVENT_SLING) !== 0, 'Short hold should fire quick stone');
+const wQuick = bridge.getSnapshot().waves.find((w) => w.kind === 1);
+assert.ok(wQuick, 'Quick sling stone should exist');
+assert.equal(wQuick.vy, 0, 'Quick stone must launch horizontally (vy == 0)');
+assert.equal(wQuick.flatRange, SLING_FLAT_RANGE);
+const quickSlot = wQuick.slot;
+for (let i = 0; i < 20; i += 1) bridge.step(1 / 60, 0);
+const wMid = bridge.getSnapshot().waves.find((w) => w.slot === quickSlot);
+assert.ok(wMid && wMid.travelDist < SLING_FLAT_RANGE && wMid.vy === 0, 'Quick stone must stay flat before 280px');
+for (let i = 0; i < 30; i += 1) bridge.step(1 / 60, 0);
+const wDrop = bridge.getSnapshot().waves.find((w) => w.slot === quickSlot);
+assert.ok(wDrop && wDrop.travelDist >= SLING_FLAT_RANGE && wDrop.vy > 0, 'Quick stone must drop after 280px');
+
+// 5b. 20% speed reduction + charged walk (~58% of MOVE_SPEED)
+bridge.startSandbox();
+const dvSpd = new DataView(bridge.memory.buffer, bridge.statePtr, EXPECTED_STATE_SIZE);
+for (let i = 0; i < 22; i += 1) dvSpd.setUint32(2060 + i * 92, 0, true);
+for (let i = 0; i < 30; i += 1) bridge.step(1 / 60, INPUT_RIGHT);
+const runVx = bridge.getSnapshot().player.vx;
+assert.ok(runVx > 205 && runVx <= MOVE_SPEED + 0.5, `Expected ~209.6 run speed, got ${runVx}`);
+bridge.step(1 / 60, INPUT_RIGHT | INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD);
+for (let i = 0; i < 30; i += 1) bridge.step(1 / 60, INPUT_RIGHT | INPUT_ATTACK_HELD);
+const cwSnap = bridge.getSnapshot().player;
+assert.equal(cwSnap.is_charging, true);
+const cwRatio = cwSnap.vx / MOVE_SPEED;
+assert.ok(cwRatio >= 0.55 && cwRatio <= 0.60, `Expected charged walk ratio ~${CHARGE_WALK_SCALE}, got ${cwRatio}`);
 
 // 6. INPUT_SPECIAL (KeyC) fires Corte da Uncao reliably and fails gracefully on low stamina
 const prevStam = bridge.getSnapshot().player.stamina;
@@ -108,7 +148,7 @@ assert.ok(bridge.getSnapshot().waves.some((w) => w.active === 1 && w.kind === PR
 
 // Drain stamina -> verify EVENT_SPECIAL_FAIL after hitstop clears
 for (let i = 0; i < 6; i += 1) bridge.step(1 / 60, 0);
-dvAtk.setFloat32(160, 10.0, true);
+dvSpd.setFloat32(160, 10.0, true);
 const evTry = bridge.step(1 / 60, INPUT_SPECIAL);
 assert.ok((evTry & EVENT_SPECIAL_FAIL) !== 0, `Insufficient stamina must emit EVENT_SPECIAL_FAIL (got ${evTry})`);
 
@@ -172,18 +212,40 @@ assert.equal(s.goliathIsStunned, 0);
 
 // Verify lastDamage & embeddedSpear fields round-trip cleanly via decodeGameState
 const dv2 = new DataView(bridge.memory.buffer, bridge.statePtr, EXPECTED_STATE_SIZE);
-dv2.setUint32(4468, 1, true);
-dv2.setFloat32(4472, 640, true);
-dv2.setFloat32(4476, GROUND_Y, true);
-dv2.setInt32(4480, -1, true);
-dv2.setFloat32(4484, 5.5, true);
+dv2.setUint32(4872, 1, true);
+dv2.setFloat32(4876, 640, true);
+dv2.setFloat32(4880, GROUND_Y, true);
+dv2.setInt32(4884, -1, true);
+dv2.setFloat32(4888, 5.5, true);
 const decoded = decodeGameState(bridge.memory.buffer, bridge.statePtr);
 assert.equal(decoded.embeddedSpear.active, 1);
 assert.equal(decoded.embeddedSpear.x, 640);
 assert.equal(decoded.embeddedSpear.y, GROUND_Y);
 assert.equal(decoded.embeddedSpear.dir, -1);
 
-// 10. Verify Valley stage loads cleanly with 4512 B ABI
+// 9b. Enemy hpBarTimer, DYING_NORMAL, and DYING_SPECIAL round-trip via WASM
+bridge.startSandbox();
+const nSlot = bridge.spawnEnemy(0, 175, GROUND_Y);
+const sSlot = bridge.spawnEnemy(0, 260, GROUND_Y);
+const dvD = new DataView(bridge.memory.buffer, bridge.statePtr, EXPECTED_STATE_SIZE);
+// Lower both HP to 10 so single hits finish them
+dvD.setInt32(2060 + nSlot * 92 + 40, 10, true);
+dvD.setInt32(2060 + sSlot * 92 + 40, 10, true);
+// Normal slash kills nSlot -> DYING_NORMAL
+bridge.step(1 / 60, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD);
+bridge.step(1 / 60, INPUT_ATTACK_RELEASED);
+for (let i = 0; i < 6; i += 1) bridge.step(1 / 60, 0);
+const nDead = bridge.getSnapshot().enemies.find((e) => e.slot === nSlot);
+assert.equal(nDead.death_state, DEATH_DYING_NORMAL, 'Normal kill must enter DYING_NORMAL');
+assert.ok(nDead.death_timer > 0);
+// Special wave kills sSlot -> DYING_SPECIAL
+bridge.step(1 / 60, INPUT_SPECIAL);
+for (let i = 0; i < 26; i += 1) bridge.step(1 / 60, 0);
+const sDead = bridge.getSnapshot().enemies.find((e) => e.slot === sSlot);
+assert.equal(sDead.death_state, DEATH_DYING_SPECIAL, 'Special wave kill must enter DYING_SPECIAL');
+assert.ok(sDead.death_timer > 0);
+
+// 10. Verify Valley stage loads cleanly with 4916 B ABI
 const sv = bridge.startStage(STAGE_VALLEY);
 assert.equal(sv.stageId, STAGE_VALLEY);
 assert.ok(sv.bossIndex >= 0);

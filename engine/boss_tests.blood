@@ -97,6 +97,7 @@ test "goliath attack cycle runs SPEAR_DASH, SHIELD_CHARGE -> recovery, and SPEAR
     assert s.goliath_forehead_open == 1
 
     // Cycle 2 -> SPEAR_THROW (forehead exposed!) -> throws persistent embedded spear
+    s.player.x = s.enemies[bi].x - 200.0
     s.enemies[bi].ai_state = AI_PATROL
     let _ = update_goliath(mut s, bi, 0.016)
     assert s.enemies[bi].ai_state == AI_SPEAR_TELEGRAPH
@@ -173,13 +174,20 @@ test "goliath kneels at 1 HP before cinematic finishing blow unlocks the sword" 
     assert s.player.sword_unlocked == 0
     assert s.boss_active != 2
 
-    // Finishing blow defeats Goliath and unlocks Sword!
+    // Finishing blow puts Goliath into DEATH_DYING_NORMAL collapse and unlocks Sword!
     let ev_fin = damage_enemy(mut s, bi, STAFF_QUICK_DAMAGE, 1, 0)
     assert (ev_fin & EVENT_ENEMY_KO) != 0
     assert (ev_fin & EVENT_SWORD_UNLOCK) != 0
-    assert s.enemies[bi].active == 0
+    assert s.enemies[bi].active == 1
+    assert s.enemies[bi].death_state == DEATH_DYING_NORMAL
     assert s.boss_active == 2
     assert s.player.sword_unlocked == 1
+
+    // Advance past death duration -> deactivated cleanly
+    for _ in 0..75 {
+        let _ = update_enemies(mut s, 1.0 / 60.0)
+    }
+    assert s.enemies[bi].active == 0
 
     // Toggle weapon now cycles between unlocked Sword and Sling
     s.player.weapon_kind = WEAPON_SLING

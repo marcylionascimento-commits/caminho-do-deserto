@@ -53,7 +53,22 @@ test "fatal damage triggers respawn at checkpoint" {
     s.player.hp = 15
 
     let ev = apply_player_damage(mut s, 25, 3200.0)
-    assert (ev & EVENT_RESPAWN) != 0
+    assert (ev & EVENT_PLAYER_HIT) != 0
+    assert s.player.hp == 0
+    assert s.player.death_state == DEATH_DYING_NORMAL
+    assert s.player.death_timer > 0.0
+    assert s.respawn_count == 0
+
+    let ev_resp: u32 = 0
+    for _ in 0..80 {
+        let ev_step = update_player(mut s, 1.0 / 60.0, INPUT_RIGHT)
+        ev_resp = ev_resp | ev_step
+        if (ev_step & EVENT_RESPAWN) != 0 {
+            break
+        }
+    }
+    assert (ev_resp & EVENT_RESPAWN) != 0
+    assert s.player.death_state == DEATH_ALIVE
     assert s.player.x == 2940.0
     assert s.player.hp == MAX_HP
     assert s.player.stamina == MAX_STAMINA
@@ -79,7 +94,7 @@ test "special attack spends stamina and spawns golden shockwave" {
     assert s.player.stamina == 20.0
 }
 
-test "anointed sling stone spends stamina and flies straight" {
+test "anointed sling stone spends stamina and flies straight horizontally" {
     let s = fresh_state()
     s.phase = PHASE_PLAYING
     s.player.weapon_kind = WEAPON_SLING
@@ -91,9 +106,10 @@ test "anointed sling stone spends stamina and flies straight" {
     assert s.player.stamina == 50.0 - SLING_STAMINA_COST
     assert s.waves[0].active == 1
     assert s.waves[0].kind == PROJ_ANOINTED_STONE
-    assert s.waves[0].vy <= 0.0
+    assert s.waves[0].vy == 0.0
+    assert s.waves[0].flat_range == SLING_CHARGED_FLAT_RANGE
     assert s.player.stamina < MAX_STAMINA
-    assert s.waves[0].vx > 700.0
+    assert s.waves[0].vx > 600.0
 }
 
 test "INPUT_SPECIAL (KeyC) fires Corte da Uncao reliably across slash, charge, and mount, and reports low stamina" {
@@ -217,6 +233,9 @@ test "shield enemy blocks frontal quick strike but breaks on special or rear hit
         boss_phase: 0
         turn_cd: 0.0
         drop_dir: 0
+        death_state: DEATH_ALIVE
+        death_timer: 0.0
+        hp_bar_timer: 0.0
     }
     s.enemy_count = 1
     s.total_enemies = 1
@@ -224,10 +243,12 @@ test "shield enemy blocks frontal quick strike but breaks on special or rear hit
     let ev_block = damage_enemy(mut s, 0, STAFF_QUICK_DAMAGE, 1, 0)
     assert (ev_block & EVENT_BLOCKED) != 0
     assert s.enemies[0].hp == 90
+    assert s.enemies[0].hp_bar_timer == 0.0
 
     let ev_rear = damage_enemy(mut s, 0, STAFF_QUICK_DAMAGE, -1, 0)
     assert (ev_rear & EVENT_HIT_ENEMY) != 0
     assert s.enemies[0].hp == 90 - STAFF_QUICK_DAMAGE
+    assert s.enemies[0].hp_bar_timer == ENEMY_HP_BAR_DURATION
 
     let ev_sp = damage_enemy(mut s, 0, SPECIAL_DAMAGE, 1, 1)
     assert (ev_sp & EVENT_HIT_ENEMY) != 0
@@ -236,13 +257,55 @@ test "shield enemy blocks frontal quick strike but breaks on special or rear hit
     assert s.hitstop_timer > 0.0
 }
 
-test "GameState matches 4512-byte flat ABI contract" {
+test "enemy death states distinguish normal fainting vs special pulverization and clean up" {
+    let s = fresh_state()
+    build_stage_sandbox(mut s)
+    s.phase = PHASE_PLAYING
+    let e0 = spawn_enemy_sandbox(mut s, ENEMY_LANCER, 500.0, GROUND_Y).to_u64()
+    let e1 = spawn_enemy_sandbox(mut s, ENEMY_LANCER, 620.0, GROUND_Y).to_u64()
+
+    // Non-lethal hit reveals HP bar
+    let _ = damage_enemy(mut s, e0, 12, 1, 0)
+    assert s.enemies[e0].hp_bar_timer > 0.0
+    assert s.enemies[e0].death_state == DEATH_ALIVE
+
+    // Lethal normal attack -> DYING_NORMAL
+    let ev_n = damage_enemy(mut s, e0, 100, 1, 0)
+    assert (ev_n & EVENT_ENEMY_KO) != 0
+    assert s.enemies[e0].active == 1
+    assert s.enemies[e0].death_state == DEATH_DYING_NORMAL
+    assert s.enemies[e0].death_timer == DEATH_NORMAL_DURATION
+
+    // Lethal special attack (base_flag == 1) -> DYING_SPECIAL (frozen)
+    let ev_s = damage_enemy(mut s, e1, 100, 1, 1)
+    assert (ev_s & EVENT_ENEMY_KO) != 0
+    assert s.enemies[e1].active == 1
+    assert s.enemies[e1].death_state == DEATH_DYING_SPECIAL
+    assert s.enemies[e1].death_timer == DEATH_SPECIAL_DURATION
+    assert s.enemies[e1].vx == 0.0
+
+    // After DEATH_SPECIAL_DURATION, special death clears while normal death continues
+    for _ in 0..46 {
+        let _ = update_enemies(mut s, 1.0 / 60.0)
+    }
+    assert s.enemies[e1].active == 0
+    assert s.enemies[e0].active == 1
+    assert s.enemies[e0].death_state == DEATH_DYING_NORMAL
+
+    // After DEATH_NORMAL_DURATION, normal death clears cleanly
+    for _ in 0..30 {
+        let _ = update_enemies(mut s, 1.0 / 60.0)
+    }
+    assert s.enemies[e0].active == 0
+}
+
+test "GameState matches 4916-byte flat ABI contract" {
     assert std.mem.size_of<Platform>() == 20
     assert std.mem.size_of<Hazard>() == 20
     assert std.mem.size_of<Altar>() == 24
     assert std.mem.size_of<WaterPickup>() == 20
-    assert std.mem.size_of<Enemy>() == 80
-    assert std.mem.size_of<Shockwave>() == 40
-    assert std.mem.size_of<Player>() == 144
-    assert std.mem.size_of<GameState>() == 4512
+    assert std.mem.size_of<Enemy>() == 92
+    assert std.mem.size_of<Shockwave>() == 48
+    assert std.mem.size_of<Player>() == 156
+    assert std.mem.size_of<GameState>() == 4916
 }
