@@ -20,6 +20,16 @@ import {
   ENEMY_GOLIATH,
   ENEMY_BEAR,
   ENEMY_LION,
+  AI_PATROL,
+  AI_TELEGRAPH,
+  AI_ATTACK,
+  AI_STAGGER,
+  AI_SLAM_TELEGRAPH,
+  AI_SPEAR_TELEGRAPH,
+  AI_ROCK_TELEGRAPH,
+  AI_BOSS_KNEEL,
+  AI_CHARGE_TELEGRAPH,
+  AI_LEAP,
   AI_STATE_NAMES,
   ENEMY_NAMES,
   PICKUP_WATER,
@@ -33,6 +43,7 @@ import {
   enemyDims,
 } from './blood_bridge.js';
 import { PixelSpriteAtlas } from './pixel_sprites.js';
+import { setSheetFrame } from './kingdom_atlas.js';
 import { WaterReflectionSystem } from './water_shader.js';
 import { LightingAndBloom } from './lighting_and_bloom.js';
 
@@ -148,7 +159,7 @@ function makeHillBandTex(seed, colorTop, colorBot) {
 }
 
 export class KingdomScene25D {
-  constructor(canvas, debugCanvas) {
+  constructor(canvas, debugCanvas, kingdomAtlas = null) {
     this.canvas = canvas;
     this.debugCanvas = debugCanvas;
     this.debugCtx = debugCanvas ? debugCanvas.getContext('2d') : null;
@@ -165,7 +176,7 @@ export class KingdomScene25D {
     this.renderer.setSize(this.width, this.height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#231320');
@@ -176,6 +187,7 @@ export class KingdomScene25D {
     this.camera.lookAt(10, 1.5, 0);
 
     this.atlas = new PixelSpriteAtlas();
+    this.kingdom = kingdomAtlas && kingdomAtlas.loaded ? kingdomAtlas : null;
     this.lighting = new LightingAndBloom(this.renderer, this.scene, this.camera, this.width, this.height);
     this.water = new WaterReflectionSystem(this.renderer, this.scene, this.camera, this.width, this.height);
 
@@ -210,7 +222,7 @@ export class KingdomScene25D {
 
     // Colossal distant Goliath silhouette watching from the ridge (Z = -24)
     const goliathSil = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: makeDistantGoliathTex(), transparent: true, opacity: 0.55, fog: true })
+      new THREE.SpriteMaterial({ map: makeDistantGoliathTex(), transparent: true, opacity: 0.48, fog: true })
     );
     goliathSil.scale.set(9.5, 15.8, 1);
     goliathSil.position.set(29, 6.2, -24);
@@ -230,7 +242,7 @@ export class KingdomScene25D {
       this.farHills.push(m);
     }
 
-    // Mid Bethlehem ridge (Z = -11) + distant camp tents
+    // Mid Bethlehem ridge (Z = -11)
     const midTex = makeHillBandTex(2.2, '#8b573b', '#261822');
     this.midHills = [];
     for (let i = -1; i <= 2; i += 1) {
@@ -243,16 +255,18 @@ export class KingdomScene25D {
       this.midHills.push(m);
     }
 
-    // Foreground dark reed silhouettes emerging cleanly from the bottom edge (hidden from reflection pass)
+    // Foreground dark reed silhouettes emerging cleanly from bottom edge (hidden from reflection pass)
+    const reedTex = this.kingdom?.props?.reeds || this.atlas.env.reed;
     const reedMat = new THREE.MeshBasicMaterial({
-      map: this.atlas.env.reed,
+      map: reedTex,
+      color: this.kingdom ? '#160f1a' : '#ffffff',
       transparent: true,
-      alphaTest: 0.25,
+      alphaTest: 0.45,
       depthWrite: false,
     });
     for (let i = 0; i < 18; i += 1) {
-      const h = 1.65 + (i % 3) * 0.48;
-      const rm = new THREE.Mesh(new THREE.PlaneGeometry(2.15, h), reedMat);
+      const h = 1.65 + (i % 3) * 0.46;
+      const rm = new THREE.Mesh(new THREE.PlaneGeometry(2.05, h), reedMat);
       rm.position.set(i * 3.1 - 3, -2.55 + h * 0.35, 3.1 + (i % 2) * 0.25);
       rm.renderOrder = 30;
       this.scene.add(rm);
@@ -261,17 +275,31 @@ export class KingdomScene25D {
   }
 
   _buildPlayer() {
-    this.playerMat = new THREE.MeshBasicMaterial({
-      map: this.atlas.david.idle[0],
-      transparent: true,
-      alphaTest: 0.12,
-      side: THREE.DoubleSide,
-    });
-    const geo = new THREE.PlaneGeometry(1.5, 1.8);
-    // Anchor bottom-center at feet (0, 0)
-    geo.translate(0, 0.9, 0);
+    if (this.kingdom) {
+      this.davidFootSheet = this.kingdom.cloneSheet('david_foot');
+      this.davidDonkeySheet = this.kingdom.cloneSheet('david_donkey');
+      this.playerMat = new THREE.MeshStandardMaterial({
+        map: this.davidFootSheet.tex,
+        roughness: 0.86,
+        metalness: 0.06,
+        emissive: new THREE.Color('#3a222b'),
+        emissiveIntensity: 0.36,
+        alphaTest: 0.5,
+        side: THREE.DoubleSide,
+      });
+    } else {
+      this.playerMat = new THREE.MeshBasicMaterial({
+        map: this.atlas.david.idle[0],
+        transparent: true,
+        alphaTest: 0.12,
+        side: THREE.DoubleSide,
+      });
+    }
+    const geo = new THREE.PlaneGeometry(1.65, 1.65);
+    // Anchor bottom-center cleanly at feet (0, 0)
+    geo.translate(0, 0.825, 0);
     this.playerMesh = new THREE.Mesh(geo, this.playerMat);
-    this.playerMesh.position.set(2.5, 0, 0);
+    this.playerMesh.position.set(2.5, 0, 0.62);
     this.playerMesh.renderOrder = 10;
     this.scene.add(this.playerMesh);
   }
@@ -329,48 +357,108 @@ export class KingdomScene25D {
       const p = snapshot.platforms[i];
       if (p.w <= 0) continue;
       const w = p.w * WORLD_SCALE;
-      const h = p.kind === 0 ? 1.05 : Math.max(0.45, p.h * WORLD_SCALE);
+      const isGround = p.kind === 0;
+      const h = isGround ? 1.45 : Math.max(0.58, p.h * WORLD_SCALE + 0.14);
       const top = bloodToWorld(p.x + p.w * 0.5, p.y);
-      const mat = new THREE.MeshStandardMaterial({
-        map: this.atlas.env.ground,
-        roughness: 0.92,
-        metalness: 0.04,
-      });
-      const geo = new THREE.BoxGeometry(w, h, p.kind === 0 ? 1.2 : 0.72);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(top.x, top.y - h * 0.5, 0);
-      this.scene.add(mesh);
-      this.levelMeshes.push(mesh);
+      const repeatX = Math.max(1, Math.round(w / (isGround ? 8.0 : 5.4)));
+      const mapTex = this.kingdom
+        ? this.kingdom.cloneTiled(isGround ? 'ground_tile' : 'ledge_tile', repeatX)
+        : this.atlas.env.ground;
 
-      // Olive trees & tall grass dressing on main ground
-      if (p.kind === 0) {
-        for (let tx = p.x + 90; tx < p.x + p.w - 90; tx += 280) {
+      if (this.kingdom) {
+        // Front face carries the full grass-rim limestone strip cleanly without vertical squashing
+        const sideMat = new THREE.MeshStandardMaterial({
+          color: isGround ? '#3a2b20' : '#4a3829',
+          roughness: 0.94,
+          metalness: 0.04,
+        });
+        const frontMat = new THREE.MeshStandardMaterial({
+          map: mapTex,
+          roughness: 0.88,
+          metalness: 0.06,
+          emissive: new THREE.Color('#21151a'),
+          emissiveIntensity: 0.28,
+          alphaTest: 0.45,
+        });
+        const geo = new THREE.BoxGeometry(w, h, isGround ? 1.2 : 0.72);
+        const mats = [sideMat, sideMat, sideMat, sideMat, frontMat, sideMat];
+        const mesh = new THREE.Mesh(geo, mats);
+        mesh.position.set(top.x, top.y - h * 0.5 + (isGround ? 0.16 : 0.04), 0);
+        this.scene.add(mesh);
+        this.levelMeshes.push(mesh);
+      } else {
+        const mat = new THREE.MeshStandardMaterial({
+          map: mapTex,
+          roughness: 0.92,
+          metalness: 0.04,
+        });
+        const geo = new THREE.BoxGeometry(w, h, isGround ? 1.2 : 0.72);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(top.x, top.y - h * 0.5, 0);
+        this.scene.add(mesh);
+        this.levelMeshes.push(mesh);
+      }
+
+      // Olive trees, ruins & tall grass dressing on main ground
+      if (isGround) {
+        for (let tx = p.x + 95; tx < p.x + p.w - 95; tx += 275) {
           const wp = bloodToWorld(tx, p.y);
+          const idx = Math.floor(tx / 275);
+          const tTex = this.kingdom
+            ? (idx % 2 === 0 ? this.kingdom.props.olive_1 : this.kingdom.props.olive_2)
+            : this.atlas.env.oliveTree;
           const tMat = new THREE.MeshStandardMaterial({
-            map: this.atlas.env.oliveTree,
-            transparent: true,
-            alphaTest: 0.2,
-            roughness: 0.95,
+            map: tTex,
+            roughness: 0.92,
+            metalness: 0.04,
+            emissive: new THREE.Color('#261c22'),
+            emissiveIntensity: 0.28,
+            alphaTest: 0.5,
           });
-          const tGeo = new THREE.PlaneGeometry(3.8, 4.7);
-          tGeo.translate(0, 2.35, 0);
+          const tw = idx % 2 === 0 ? 4.4 : 4.8;
+          const th = 4.6;
+          const tGeo = new THREE.PlaneGeometry(tw, th);
+          tGeo.translate(0, th * 0.49, 0);
           const tree = new THREE.Mesh(tGeo, tMat);
-          tree.position.set(wp.x, wp.y, -1.2 - ((tx / 280) % 2) * 0.45);
+          tree.position.set(wp.x, wp.y, -1.15 - (idx % 2) * 0.45);
           this.scene.add(tree);
           this.levelMeshes.push(tree);
         }
-        for (let gx = p.x + 30; gx < p.x + p.w - 30; gx += 62) {
+        // Ancient limestone ruin wall fragments for Judean depth
+        if (this.kingdom?.props?.ruin_wall) {
+          for (let rx = p.x + 360; rx < p.x + p.w - 180; rx += 590) {
+            const wp = bloodToWorld(rx, p.y);
+            const rMat = new THREE.MeshStandardMaterial({
+              map: this.kingdom.props.ruin_wall,
+              roughness: 0.9,
+              metalness: 0.04,
+              emissive: new THREE.Color('#2b1e20'),
+              emissiveIntensity: 0.24,
+              alphaTest: 0.5,
+            });
+            const rGeo = new THREE.PlaneGeometry(3.2, 3.2);
+            rGeo.translate(0, 1.56, 0);
+            const wall = new THREE.Mesh(rGeo, rMat);
+            wall.position.set(wp.x, wp.y, -1.55);
+            this.scene.add(wall);
+            this.levelMeshes.push(wall);
+          }
+        }
+        for (let gx = p.x + 35; gx < p.x + p.w - 35; gx += 76) {
           const gp = bloodToWorld(gx, p.y);
+          const gTex = this.kingdom?.props?.tall_grass || this.atlas.env.tallGrass;
           const gMat = new THREE.MeshStandardMaterial({
-            map: this.atlas.env.tallGrass,
-            transparent: true,
-            alphaTest: 0.2,
+            map: gTex,
+            roughness: 0.92,
+            emissive: new THREE.Color('#221d18'),
+            emissiveIntensity: 0.25,
+            alphaTest: 0.5,
             side: THREE.DoubleSide,
           });
-          const gGeo = new THREE.PlaneGeometry(1.0, 0.72);
-          gGeo.translate(0, 0.34, 0);
+          const gGeo = new THREE.PlaneGeometry(1.1, 0.92);
+          gGeo.translate(0, 0.44, 0);
           const grass = new THREE.Mesh(gGeo, gMat);
-          grass.position.set(gp.x, gp.y, 0.35);
+          grass.position.set(gp.x, gp.y, 0.36);
           this.scene.add(grass);
           this.levelMeshes.push(grass);
         }
@@ -379,56 +467,93 @@ export class KingdomScene25D {
 
     // Camp tents near both ends of the trail
     const tentSpots = [
-      { x: 180, phil: false },
-      { x: 1960, phil: true },
+      { x: 185, phil: false },
+      { x: 1940, phil: true },
     ];
     for (const ts of tentSpots) {
       const wp = bloodToWorld(ts.x, GROUND_Y);
+      const tTex = this.kingdom
+        ? (ts.phil ? this.kingdom.props.tent_philistine : this.kingdom.props.tent_israel)
+        : (ts.phil ? this.atlas.env.tentPhilistine : this.atlas.env.tentIsrael);
       const tMat = new THREE.MeshStandardMaterial({
-        map: ts.phil ? this.atlas.env.tentPhilistine : this.atlas.env.tentIsrael,
-        transparent: true,
-        alphaTest: 0.2,
+        map: tTex,
+        roughness: 0.9,
+        metalness: 0.04,
+        emissive: new THREE.Color('#2a1d21'),
+        emissiveIntensity: 0.26,
+        alphaTest: 0.5,
       });
-      const tGeo = new THREE.PlaneGeometry(3.2, 2.2);
-      tGeo.translate(0, 1.1, 0);
+      const tGeo = new THREE.PlaneGeometry(3.8, 3.25);
+      tGeo.translate(0, 1.6, 0);
       const mesh = new THREE.Mesh(tGeo, tMat);
       mesh.position.set(wp.x, wp.y, -1.35);
       this.scene.add(mesh);
       this.levelMeshes.push(mesh);
     }
 
-    // Stone Altars (emissive boost when lit for selective Bloom)
+    // Stone Altars (emissive boost + additive flame halo when lit for selective Bloom)
     for (let i = 0; i < snapshot.altars.length; i += 1) {
       const a = snapshot.altars[i];
       const wp = bloodToWorld(a.x, a.y);
-      const mat = new THREE.MeshBasicMaterial({
-        map: a.activated ? this.atlas.env.altarLit[0] : this.atlas.env.altarUnlit,
-        transparent: true,
-        alphaTest: 0.15,
-      });
-      const geo = new THREE.PlaneGeometry(1.9, 2.55);
-      geo.translate(0, 1.24, 0);
+      const unlitTex = this.kingdom?.props?.altar_unlit || this.atlas.env.altarUnlit;
+      const litTex0 = this.kingdom?.props?.altar_lit_0 || this.atlas.env.altarLit[0];
+      const mat = this.kingdom
+        ? new THREE.MeshStandardMaterial({
+            map: a.activated ? litTex0 : unlitTex,
+            emissive: new THREE.Color(a.activated ? '#ffae45' : '#261a1e'),
+            emissiveMap: a.activated ? litTex0 : null,
+            emissiveIntensity: a.activated ? 0.85 : 0.22,
+            roughness: 0.88,
+            alphaTest: 0.5,
+          })
+        : new THREE.MeshBasicMaterial({
+            map: a.activated ? litTex0 : unlitTex,
+            transparent: true,
+            alphaTest: 0.15,
+          });
+      const geo = new THREE.PlaneGeometry(2.55, 2.98);
+      geo.translate(0, 1.46, 0);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(wp.x, wp.y, -0.35);
       mesh.renderOrder = 5;
       this.scene.add(mesh);
       this.levelMeshes.push(mesh);
-      this.altarSprites.push({ mesh, mat, wp, index: i });
+
+      // Subtle glowing fire core plane for selective UnrealBloomPass
+      const glowMat = new THREE.MeshBasicMaterial({
+        color: '#ffb64c',
+        transparent: true,
+        opacity: a.activated ? 0.28 : 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const glowMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.25), glowMat);
+      glowMesh.position.set(wp.x, wp.y + 1.95, -0.25);
+      glowMesh.renderOrder = 6;
+      this.scene.add(glowMesh);
+      this.levelMeshes.push(glowMesh);
+
+      this.altarSprites.push({ mesh, mat, glowMesh, glowMat, wp, index: i });
     }
 
-    // Pickups (Water, Smooth Stone, Bronze Armor)
+    // Pickups (Water amphora, Smooth brook stone, Bronze shield armor)
     for (let i = 0; i < snapshot.waters.length; i += 1) {
       const w = snapshot.waters[i];
       const wp = bloodToWorld(w.x, w.y);
-      const tex =
-        w.kind === PICKUP_ARMOR
-          ? this.atlas.pickups.armor
-          : w.kind === PICKUP_WATER
-          ? this.atlas.pickups.water
-          : this.atlas.pickups.stone;
-      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.15 });
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.75), mat);
-      mesh.position.set(wp.x, wp.y, 0.15);
+      const tex = this.kingdom
+        ? (w.kind === PICKUP_ARMOR
+            ? this.kingdom.props.pickup_armor
+            : w.kind === PICKUP_WATER
+            ? this.kingdom.props.pickup_water
+            : this.kingdom.props.pickup_stone)
+        : (w.kind === PICKUP_ARMOR
+            ? this.atlas.pickups.armor
+            : w.kind === PICKUP_WATER
+            ? this.atlas.pickups.water
+            : this.atlas.pickups.stone);
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.45 });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.92), mat);
+      mesh.position.set(wp.x, wp.y, 0.56);
       mesh.renderOrder = 8;
       this.scene.add(mesh);
       this.levelMeshes.push(mesh);
@@ -436,23 +561,40 @@ export class KingdomScene25D {
     }
   }
 
+  _enemySheetKey(kind) {
+    if (kind === ENEMY_SHIELD) return 'shield_guard';
+    if (kind === ENEMY_ARCHER) return 'archer';
+    if (kind === ENEMY_BEAR) return 'bear';
+    if (kind === ENEMY_LION) return 'lion';
+    if (kind === ENEMY_GOLIATH) return 'goliath';
+    return 'spearman';
+  }
+
   _syncEnemies(snapshot, time) {
     while (this.enemySprites.length < snapshot.enemies.length) {
-      const mat = new THREE.MeshBasicMaterial({
-        map: this.atlas.enemies.lancer[0],
-        transparent: true,
-        alphaTest: 0.15,
-        side: THREE.DoubleSide,
-      });
+      const mat = this.kingdom
+        ? new THREE.MeshStandardMaterial({
+            roughness: 0.86,
+            metalness: 0.14,
+            emissive: new THREE.Color('#321f27'),
+            emissiveIntensity: 0.34,
+            alphaTest: 0.5,
+            side: THREE.DoubleSide,
+          })
+        : new THREE.MeshBasicMaterial({
+            map: this.atlas.enemies.lancer[0],
+            transparent: true,
+            alphaTest: 0.15,
+            side: THREE.DoubleSide,
+          });
       const geo = new THREE.PlaneGeometry(1, 1);
       geo.translate(0, 0.5, 0);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.renderOrder = 9;
       this.scene.add(mesh);
-      this.enemySprites.push({ mesh, mat });
+      this.enemySprites.push({ mesh, mat, sheetKey: null, sheet: null });
     }
 
-    const frame = Math.floor(time * 5.5) % 2;
     for (let i = 0; i < this.enemySprites.length; i += 1) {
       const slot = this.enemySprites[i];
       const e = snapshot.enemies[i];
@@ -462,17 +604,60 @@ export class KingdomScene25D {
       }
       slot.mesh.visible = true;
       const wp = bloodToWorld(e.x, e.y);
-      let texArr = this.atlas.enemies.lancer;
-      let sx = 1.32;
-      let sy = 1.48;
-      if (e.kind === ENEMY_SHIELD) { texArr = this.atlas.enemies.shield; sx = 1.38; sy = 1.52; }
-      else if (e.kind === ENEMY_ARCHER) { texArr = this.atlas.enemies.archer; sx = 1.32; sy = 1.48; }
-      else if (e.kind === ENEMY_BEAR) { texArr = this.atlas.enemies.bear; sx = 1.92; sy = 1.58; }
-      else if (e.kind === ENEMY_LION) { texArr = this.atlas.enemies.lion; sx = 1.88; sy = 1.38; }
-      else if (e.kind === ENEMY_GOLIATH) { texArr = this.atlas.enemies.goliath; sx = 2.12; sy = 2.58; }
 
-      slot.mat.map = texArr[frame];
-      slot.mat.color.set(e.hitFlash > 0 ? '#fff0c8' : '#ffffff');
+      let sx = 1.65;
+      let sy = 1.65;
+      if (e.kind === ENEMY_SHIELD) { sx = 1.72; sy = 1.72; }
+      else if (e.kind === ENEMY_ARCHER) { sx = 1.68; sy = 1.68; }
+      else if (e.kind === ENEMY_BEAR) { sx = 2.45; sy = 1.96; }
+      else if (e.kind === ENEMY_LION) { sx = 2.38; sy = 1.88; }
+      else if (e.kind === ENEMY_GOLIATH) { sx = 3.05; sy = 3.05; }
+
+      if (this.kingdom) {
+        const key = this._enemySheetKey(e.kind);
+        if (slot.sheetKey !== key) {
+          slot.sheetKey = key;
+          slot.sheet = this.kingdom.cloneSheet(key);
+          slot.mat.map = slot.sheet.tex;
+          slot.mat.needsUpdate = true;
+        }
+        const speed = Math.abs(e.vx);
+        const walkCol = speed > 12 ? (1 + (Math.floor(time * 7 + i) % 2)) : 0;
+        let col = walkCol;
+        let row = 0;
+        if (e.kind === ENEMY_GOLIATH) {
+          if (e.aiState === AI_BOSS_KNEEL) { row = 1; col = 3; }
+          else if (e.aiState === AI_STAGGER) { row = 1; col = 2; }
+          else if (e.aiState === AI_SPEAR_TELEGRAPH || e.aiState === AI_ROCK_TELEGRAPH) { row = 1; col = 1; }
+          else if (e.aiState === AI_ATTACK) { row = 1; col = 0; }
+          else if (e.aiState === AI_SLAM_TELEGRAPH || e.aiState === AI_TELEGRAPH || e.aiState === AI_CHARGE_TELEGRAPH) { row = 0; col = 3; }
+          else { row = 0; col = walkCol; }
+        } else if (e.kind === ENEMY_BEAR || e.kind === ENEMY_LION) {
+          if (e.aiState === AI_LEAP || e.onGround === 0) { col = 3; }
+          else if (e.aiState === AI_TELEGRAPH || e.aiState === AI_ATTACK || e.aiState === AI_CHARGE_TELEGRAPH) { col = 2; }
+          else { col = Math.floor(time * (speed > 20 ? 8 : 3.5) + i) % 2; }
+        } else {
+          if (e.aiState === AI_ATTACK) { col = 3; }
+          else if (e.aiState === AI_TELEGRAPH) { col = 2; }
+          else if (e.aiState === AI_PATROL && speed > 12) { col = 1 + (Math.floor(time * 7 + i) % 2); }
+          else { col = 0; }
+        }
+        setSheetFrame(slot.sheet.tex, col, row, slot.sheet.cols, slot.sheet.rows);
+      } else {
+        const frame = Math.floor(time * 5.5) % 2;
+        let texArr = this.atlas.enemies.lancer;
+        if (e.kind === ENEMY_SHIELD) texArr = this.atlas.enemies.shield;
+        else if (e.kind === ENEMY_ARCHER) texArr = this.atlas.enemies.archer;
+        else if (e.kind === ENEMY_BEAR) texArr = this.atlas.enemies.bear;
+        else if (e.kind === ENEMY_LION) texArr = this.atlas.enemies.lion;
+        else if (e.kind === ENEMY_GOLIATH) texArr = this.atlas.enemies.goliath;
+        slot.mat.map = texArr[frame];
+      }
+
+      slot.mat.color.set(e.hitFlash > 0 ? '#ffe5be' : '#ffffff');
+      if (this.kingdom) {
+        slot.mat.emissiveIntensity = e.hitFlash > 0 ? 1.05 : 0.34;
+      }
       slot.mesh.position.set(wp.x, wp.y, 0.52);
       slot.mesh.scale.set(e.facing < 0 ? -sx : sx, sy, 1);
     }
@@ -657,32 +842,59 @@ export class KingdomScene25D {
     // Update Player sprite & animation
     const p = snapshot.player;
     const pPos = bloodToWorld(p.x, p.y);
-    const set = p.mounted ? this.atlas.davidDonkey : this.atlas.david;
     let animLabel = 'IDLE';
-    let tex = set.idle[Math.floor(time * 2.4) % set.idle.length];
-    if (p.attackState === ATK_SPECIAL_RELEASE) {
-      tex = set.special[0];
-      animLabel = 'SPECIAL';
-    } else if (p.attackState === ATK_SLASH) {
-      tex = set.attack[0];
-      animLabel = 'ATTACK';
-    } else if (p.attackState === ATK_CHARGE) {
-      tex = set.special[0];
-      animLabel = 'CHARGE';
-    } else if (!p.onGround) {
-      tex = set.jump[0];
-      animLabel = 'JUMP';
-    } else if (Math.abs(p.vx) > 22) {
-      tex = set.run[Math.floor(time * (p.mounted ? 10 : 8)) % set.run.length];
-      animLabel = p.mounted ? 'GALLOP' : 'RUN';
-    }
-    this.playerMat.map = tex;
-    this.playerMat.color.set(p.hitFlash > 0 ? '#ffd2a0' : p.attackState === ATK_CHARGE ? '#ffe89c' : '#ffffff');
-    const baseW = p.mounted ? 2.25 : 1.5;
-    const baseH = p.mounted ? 2.25 : 1.8;
     const dir = p.facing < 0 ? -1 : 1;
-    this.playerMesh.position.set(pPos.x, pPos.y, 0.62);
-    this.playerMesh.scale.set(dir * (baseW / 1.5) * p.squashX, (baseH / 1.8) * p.squashY, 1);
+
+    if (this.kingdom) {
+      const sheet = p.mounted ? this.davidDonkeySheet : this.davidFootSheet;
+      if (this.playerMat.map !== sheet.tex) {
+        this.playerMat.map = sheet.tex;
+        this.playerMat.needsUpdate = true;
+      }
+      let col = 0;
+      let row = 0;
+      if (p.hitFlash > 0.08 && !p.mounted) {
+        row = 1; col = 3; animLabel = 'HURT';
+      } else if (p.attackState === ATK_SPECIAL_RELEASE) {
+        row = 1; col = p.mounted ? 3 : 2; animLabel = 'SPECIAL';
+      } else if (p.attackState === ATK_SLASH) {
+        row = 1; col = p.mounted ? 2 : 1; animLabel = 'ATTACK';
+      } else if (p.attackState === ATK_CHARGE) {
+        row = 1; col = p.mounted ? 3 : 2; animLabel = 'CHARGE';
+      } else if (!p.onGround) {
+        row = 1; col = p.mounted ? 1 : 0; animLabel = 'JUMP';
+      } else if (Math.abs(p.vx) > 22) {
+        if (p.mounted) {
+          const g = Math.floor(time * 10) % 4;
+          if (g === 3) { row = 1; col = 0; } else { row = 0; col = 1 + g; }
+          animLabel = 'GALLOP';
+        } else {
+          row = 0; col = 1 + (Math.floor(time * 9) % 3);
+          animLabel = 'RUN';
+        }
+      }
+      setSheetFrame(sheet.tex, col, row, sheet.cols, sheet.rows);
+      this.playerMat.color.set(p.hitFlash > 0 ? '#ffd8b0' : '#ffffff');
+      this.playerMat.emissive.set(p.attackState === ATK_CHARGE ? '#c89232' : '#3a222b');
+      this.playerMat.emissiveIntensity = p.attackState === ATK_CHARGE ? 0.85 : p.hitFlash > 0 ? 0.95 : 0.36;
+      const sc = p.mounted ? 1.44 : 1.04;
+      this.playerMesh.position.set(pPos.x, pPos.y, 0.62);
+      this.playerMesh.scale.set(dir * sc * p.squashX, sc * p.squashY, 1);
+    } else {
+      const set = p.mounted ? this.atlas.davidDonkey : this.atlas.david;
+      let tex = set.idle[Math.floor(time * 2.4) % set.idle.length];
+      if (p.attackState === ATK_SPECIAL_RELEASE) { tex = set.special[0]; animLabel = 'SPECIAL'; }
+      else if (p.attackState === ATK_SLASH) { tex = set.attack[0]; animLabel = 'ATTACK'; }
+      else if (p.attackState === ATK_CHARGE) { tex = set.special[0]; animLabel = 'CHARGE'; }
+      else if (!p.onGround) { tex = set.jump[0]; animLabel = 'JUMP'; }
+      else if (Math.abs(p.vx) > 22) { tex = set.run[Math.floor(time * (p.mounted ? 10 : 8)) % set.run.length]; animLabel = p.mounted ? 'GALLOP' : 'RUN'; }
+      this.playerMat.map = tex;
+      this.playerMat.color.set(p.hitFlash > 0 ? '#ffd2a0' : p.attackState === ATK_CHARGE ? '#ffe89c' : '#ffffff');
+      const baseW = p.mounted ? 2.25 : 1.5;
+      const baseH = p.mounted ? 2.25 : 1.8;
+      this.playerMesh.position.set(pPos.x, pPos.y, 0.62);
+      this.playerMesh.scale.set(dir * (baseW / 1.5) * p.squashX, (baseH / 1.8) * p.squashY, 1);
+    }
 
     // Update Altars & gather lit positions for PointLights + water reflection shimmer
     const altarFrame = Math.floor(time * 6) % 2;
@@ -691,7 +903,16 @@ export class KingdomScene25D {
     for (const a of this.altarSprites) {
       const stateAltar = snapshot.altars[a.index];
       const lit = Boolean(stateAltar && stateAltar.activated);
-      a.mat.map = lit ? this.atlas.env.altarLit[altarFrame] : this.atlas.env.altarUnlit;
+      if (this.kingdom) {
+        const litTex = altarFrame === 0 ? this.kingdom.props.altar_lit_0 : this.kingdom.props.altar_lit_1;
+        a.mat.map = lit ? litTex : this.kingdom.props.altar_unlit;
+        a.mat.emissiveMap = lit ? litTex : null;
+        a.mat.emissive.set(lit ? '#ffac42' : '#261a1e');
+        a.mat.emissiveIntensity = lit ? (0.78 + Math.sin(time * 11 + a.index) * 0.14) : 0.22;
+        if (a.glowMat) a.glowMat.opacity = lit ? (0.24 + Math.sin(time * 9 + a.index) * 0.08) : 0.0;
+      } else {
+        a.mat.map = lit ? this.atlas.env.altarLit[altarFrame] : this.atlas.env.altarUnlit;
+      }
       altarLightsInfo.push({ x: a.wp.x, y: a.wp.y, lit });
       if (lit && !mainLitAltar) mainLitAltar = a.wp;
     }
@@ -731,6 +952,7 @@ export class KingdomScene25D {
 
   dispose() {
     this.atlas.dispose();
+    if (this.kingdom) this.kingdom.dispose();
     this.water.dispose();
     this.lighting.dispose();
     this.renderer.dispose();
