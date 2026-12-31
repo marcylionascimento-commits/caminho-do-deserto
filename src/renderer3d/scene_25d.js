@@ -57,12 +57,13 @@ const SKY_VERTEX = /* glsl */ `
 
 const SKY_FRAGMENT = /* glsl */ `
   uniform float uTime;
+  uniform vec3 uStageTint;
   varying vec2 vUv;
   void main() {
-    vec3 zenith = vec3(0.11, 0.08, 0.19);   // deep twilight indigo
-    vec3 violet = vec3(0.30, 0.15, 0.27);   // dusk plum
-    vec3 amber  = vec3(0.84, 0.36, 0.22);   // burnt amber
-    vec3 gold   = vec3(1.00, 0.72, 0.32);   // warm horizon gold
+    vec3 zenith = vec3(0.11, 0.08, 0.19) * uStageTint;   // deep twilight indigo
+    vec3 violet = vec3(0.30, 0.15, 0.27) * uStageTint;   // dusk plum
+    vec3 amber  = vec3(0.84, 0.36, 0.22) * uStageTint;   // burnt amber
+    vec3 gold   = vec3(1.00, 0.72, 0.32);                // warm horizon gold
 
     float h = clamp(vUv.y, 0.0, 1.0);
     vec3 col = mix(gold, amber, smoothstep(0.0, 0.22, h));
@@ -83,7 +84,7 @@ const SKY_FRAGMENT = /* glsl */ `
 
     // Soft distant sunset cloud bands
     float cloud = smoothstep(0.42, 0.72, sin(vUv.x * 16.0 + uTime * 0.05) * sin(vUv.y * 22.0));
-    col = mix(col, vec3(0.95, 0.52, 0.30), cloud * 0.12 * smoothstep(0.05, 0.35, h) * smoothstep(0.75, 0.35, h));
+    col = mix(col, vec3(0.95, 0.52, 0.30) * uStageTint, cloud * 0.12 * smoothstep(0.05, 0.35, h) * smoothstep(0.75, 0.35, h));
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -218,10 +219,14 @@ export class KingdomScene25D {
     this.emberMeta = [];
     this.builtLevelKey = '';
     this.screenShake = 0;
+    this.reducedMotion = false;
+    this.spearPlatMesh = null;
 
     this._buildSkyAndParallax();
     this._buildPlayer();
     this._buildEmbers();
+    this._buildParticlePool();
+    this._buildSpearPlatform();
     this._projVec = new THREE.Vector3();
   }
 
@@ -230,7 +235,10 @@ export class KingdomScene25D {
     this.skyMat = new THREE.ShaderMaterial({
       vertexShader: SKY_VERTEX,
       fragmentShader: SKY_FRAGMENT,
-      uniforms: { uTime: { value: 0 } },
+      uniforms: {
+        uTime: { value: 0 },
+        uStageTint: { value: new THREE.Vector3(1.06, 0.96, 0.90) },
+      },
       depthWrite: false,
     });
     this.skyMesh = new THREE.Mesh(new THREE.PlaneGeometry(110, 44), this.skyMat);
@@ -353,6 +361,151 @@ export class KingdomScene25D {
     this.scene.add(this.emberPoints);
   }
 
+  _buildParticlePool() {
+    const count = 120;
+    this.particleCount = count;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    this.particleMeta = Array.from({ length: count }, () => ({
+      active: false, vx: 0, vy: 0, life: 0, maxLife: 1, gravity: 0,
+    }));
+    this.particleCursor = 0;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.22,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.particlePoints = new THREE.Points(geo, mat);
+    this.particlePoints.frustumCulled = false;
+    this.particlePoints.renderOrder = 16;
+    this.scene.add(this.particlePoints);
+    this._tmpColor = new THREE.Color();
+  }
+
+  _buildSpearPlatform() {
+    const geo = new THREE.BoxGeometry(1, 0.24, 0.42);
+    const mat = new THREE.MeshStandardMaterial({
+      color: '#c9a056',
+      emissive: new THREE.Color('#6b4714'),
+      emissiveIntensity: 0.55,
+      roughness: 0.35,
+      metalness: 0.72,
+    });
+    this.spearPlatMesh = new THREE.Mesh(geo, mat);
+    this.spearPlatMesh.visible = false;
+    this.spearPlatMesh.renderOrder = 7;
+    this.scene.add(this.spearPlatMesh);
+  }
+
+  _emitParticle(bx, by, vx, vy, life, hex, gravity = -3.8) {
+    if (this.reducedMotion || !this.particlePoints) return;
+    const idx = this.particleCursor;
+    this.particleCursor = (idx + 1) % this.particleCount;
+    const wp = bloodToWorld(bx, by);
+    const pos = this.particlePoints.geometry.attributes.position;
+    const col = this.particlePoints.geometry.attributes.color;
+    pos.setXYZ(idx, wp.x, wp.y, 0.74);
+    this._tmpColor.set(hex);
+    col.setXYZ(idx, this._tmpColor.r, this._tmpColor.g, this._tmpColor.b);
+    const m = this.particleMeta[idx];
+    m.active = true;
+    m.vx = vx;
+    m.vy = vy;
+    m.life = life;
+    m.maxLife = life;
+    m.gravity = gravity;
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+  }
+
+  spawnDust(bx, by, dir = 0, mounted = false) {
+    const n = mounted ? 7 : 4;
+    for (let i = 0; i < n; i += 1) {
+      const vx = (-dir * (0.9 + Math.random() * 1.4)) + (Math.random() - 0.5) * 1.2;
+      const vy = 0.6 + Math.random() * (mounted ? 1.8 : 1.1);
+      this._emitParticle(bx + (Math.random() - 0.5) * 14, by - 2, vx, vy, 0.36 + Math.random() * 0.22, '#c8ab80', -2.6);
+    }
+  }
+
+  spawnSparks(bx, by, hex = '#ffe082') {
+    for (let i = 0; i < 10; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 1.6 + Math.random() * 3.4;
+      this._emitParticle(bx, by, Math.cos(a) * s, Math.sin(a) * s + 0.8, 0.28 + Math.random() * 0.2, hex, -5.2);
+    }
+  }
+
+  spawnWaterBurst(bx, by) {
+    for (let i = 0; i < 12; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 1.2 + Math.random() * 2.8;
+      this._emitParticle(bx, by, Math.cos(a) * s, Math.sin(a) * s + 1.2, 0.42 + Math.random() * 0.2, '#62c5ff', -4.2);
+    }
+  }
+
+  spawnArmorBurst(bx, by) {
+    for (let i = 0; i < 12; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      this._emitParticle(bx, by, Math.cos(a) * 2.2, Math.sin(a) * 2.2 + 1.0, 0.45, '#f4cf7a', -3.0);
+    }
+  }
+
+  spawnSmoothStoneBurst(bx, by) {
+    for (let i = 0; i < 14; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      this._emitParticle(bx, by, Math.cos(a) * 2.6, Math.sin(a) * 2.6 + 1.2, 0.48, i % 2 === 0 ? '#a8e3ff' : '#fff0b3', -2.4);
+    }
+  }
+
+  spawnAltarBurst(bx, by) {
+    for (let i = 0; i < 20; i += 1) {
+      const vx = (Math.random() - 0.5) * 2.4;
+      const vy = 1.8 + Math.random() * 3.8;
+      this._emitParticle(bx + (Math.random() - 0.5) * 28, by - 24, vx, vy, 0.65 + Math.random() * 0.35, i % 2 === 0 ? '#ffcf5c' : '#ff8c38', -1.2);
+    }
+  }
+
+  updateParticles(dt) {
+    if (!this.particlePoints) return;
+    const pos = this.particlePoints.geometry.attributes.position;
+    let dirty = false;
+    for (let i = 0; i < this.particleCount; i += 1) {
+      const m = this.particleMeta[i];
+      if (!m.active) continue;
+      m.life -= dt;
+      if (m.life <= 0) {
+        m.active = false;
+        pos.setXYZ(i, -999, -999, -999);
+      } else {
+        m.vy += m.gravity * dt;
+        pos.setXYZ(i, pos.getX(i) + m.vx * dt, pos.getY(i) + m.vy * dt, pos.getZ(i));
+      }
+      dirty = true;
+    }
+    if (dirty) pos.needsUpdate = true;
+  }
+
+  clearEffects() {
+    this.builtLevelKey = '';
+    this.screenShake = 0;
+    this.smoothCamX = undefined;
+    if (this.particlePoints) {
+      const pos = this.particlePoints.geometry.attributes.position;
+      for (let i = 0; i < this.particleCount; i += 1) {
+        this.particleMeta[i].active = false;
+        pos.setXYZ(i, -999, -999, -999);
+      }
+      pos.needsUpdate = true;
+    }
+    if (this.spearPlatMesh) this.spearPlatMesh.visible = false;
+  }
+
   _clearLevelMeshes() {
     for (const m of this.levelMeshes) {
       this.scene.remove(m);
@@ -364,15 +517,19 @@ export class KingdomScene25D {
   }
 
   _syncLevelGeometry(snapshot) {
-    const key = `${snapshot.stageId}:${snapshot.platformCount}:${snapshot.altarCount}`;
+    const platCount = snapshot.platformCount ?? snapshot.platforms.length;
+    const altarCount = snapshot.altarCount ?? snapshot.altars.length;
+    const waterCount = snapshot.waterCount ?? snapshot.waters.length;
+    const hazardCount = snapshot.hazardCount ?? (snapshot.hazards ? snapshot.hazards.length : 0);
+    const key = `${snapshot.stageId}:${platCount}:${altarCount}:${waterCount}:${hazardCount}`;
     if (key === this.builtLevelKey) return;
     this.builtLevelKey = key;
     this._clearLevelMeshes();
 
-    // Playable ground & suspended platforms
-    for (let i = 0; i < snapshot.platforms.length; i += 1) {
+    // Playable ground & suspended platforms (skip PLAT_SPEAR kind === 2, managed dynamically)
+    for (let i = 0; i < platCount; i += 1) {
       const p = snapshot.platforms[i];
-      if (p.w <= 0) continue;
+      if (!p || p.w <= 0 || p.kind === 2) continue;
       const w = p.w * WORLD_SCALE;
       const isGround = p.kind === 0;
       const h = isGround ? 1.45 : Math.max(0.58, p.h * WORLD_SCALE + 0.14);
@@ -482,11 +639,16 @@ export class KingdomScene25D {
       }
     }
 
-    // Camp tents near both ends of the trail
+    // Camp tents near start & goal (Stage 2/3 arrival camp)
     const tentSpots = [
       { x: 185, phil: false },
-      { x: 1940, phil: true },
     ];
+    if (snapshot.stageId === 4) {
+      tentSpots.push({ x: 1940, phil: true });
+    } else if (snapshot.goalX > 600) {
+      tentSpots.push({ x: snapshot.goalX, phil: false });
+      tentSpots.push({ x: snapshot.goalX - 180, phil: snapshot.stageId === 3 });
+    }
     for (const ts of tentSpots) {
       const wp = bloodToWorld(ts.x, GROUND_Y);
       const tTex = this.kingdom
@@ -508,9 +670,80 @@ export class KingdomScene25D {
       this.levelMeshes.push(mesh);
     }
 
+    // Hazards (brambles / jagged desert spikes)
+    if (snapshot.hazards && hazardCount > 0) {
+      for (let i = 0; i < hazardCount; i += 1) {
+        const hz = snapshot.hazards[i];
+        if (!hz || !hz.active || hz.w <= 0) continue;
+        const hw = hz.w * WORLD_SCALE;
+        const hh = Math.max(0.45, hz.h * WORLD_SCALE);
+        const wp = bloodToWorld(hz.x + hz.w * 0.5, hz.y + hz.h);
+        const spikeCount = Math.max(3, Math.round(hw / 0.28));
+        const spMat = new THREE.MeshStandardMaterial({
+          color: '#5c3c2a',
+          emissive: new THREE.Color('#2b1512'),
+          emissiveIntensity: 0.25,
+          roughness: 0.78,
+        });
+        for (let s = 0; s < spikeCount; s += 1) {
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, hh, 4), spMat);
+          const ox = -hw * 0.44 + (spikeCount > 1 ? (s / (spikeCount - 1)) * hw * 0.88 : 0);
+          cone.position.set(wp.x + ox, wp.y + hh * 0.45, 0.25);
+          this.scene.add(cone);
+          this.levelMeshes.push(cone);
+        }
+      }
+    }
+
+    // Oasis / Brook of Elah subtle blue water shimmer
+    const springPositions = [];
+    if (snapshot.oasisX > 0) springPositions.push(snapshot.oasisX);
+    if (snapshot.creekX > 0 && Math.abs(snapshot.creekX - snapshot.oasisX) > 80) {
+      springPositions.push(snapshot.creekX);
+    }
+    for (const sx of springPositions) {
+      const wp = bloodToWorld(sx, GROUND_Y);
+      const glow = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.2, 0.42),
+        new THREE.MeshBasicMaterial({
+          color: '#57b8ff',
+          transparent: true,
+          opacity: 0.58,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      glow.position.set(wp.x, wp.y + 0.08, 0.42);
+      this.scene.add(glow);
+      this.levelMeshes.push(glow);
+    }
+
+    // Resting Donkey / Camel waiting at the end of Stage 1
+    if (snapshot.stageId === 1 && snapshot.camelX > 0 && this.kingdom?.sprites?.david_donkey) {
+      const wp = bloodToWorld(snapshot.camelX, GROUND_Y);
+      const ds = this.kingdom.cloneSheet('david_donkey');
+      setSheetFrame(ds.tex, 0, 0, ds.cols, ds.rows);
+      const dMat = new THREE.MeshStandardMaterial({
+        map: ds.tex,
+        roughness: 0.88,
+        emissive: new THREE.Color('#5a4224'),
+        emissiveIntensity: 0.42,
+        alphaTest: 0.5,
+        side: THREE.DoubleSide,
+      });
+      const dGeo = new THREE.PlaneGeometry(2.2, 2.2);
+      dGeo.translate(0, 1.1, 0);
+      const dm = new THREE.Mesh(dGeo, dMat);
+      dm.position.set(wp.x, wp.y, 0.45);
+      dm.scale.x = -1;
+      this.scene.add(dm);
+      this.levelMeshes.push(dm);
+    }
+
     // Stone Altars (emissive boost + additive flame halo when lit for selective Bloom)
-    for (let i = 0; i < snapshot.altars.length; i += 1) {
+    for (let i = 0; i < altarCount; i += 1) {
       const a = snapshot.altars[i];
+      if (!a || !a.active) continue;
       const wp = bloodToWorld(a.x, a.y);
       const unlitTex = this.kingdom?.props?.altar_unlit || this.atlas.env.altarUnlit;
       const litTex0 = this.kingdom?.props?.altar_lit_0 || this.atlas.env.altarLit[0];
@@ -519,7 +752,7 @@ export class KingdomScene25D {
             map: a.activated ? litTex0 : unlitTex,
             emissive: new THREE.Color(a.activated ? '#ffae45' : '#261a1e'),
             emissiveMap: a.activated ? litTex0 : null,
-            emissiveIntensity: a.activated ? 0.85 : 0.22,
+            emissiveIntensity: a.activated ? 0.48 : 0.2,
             roughness: 0.88,
             alphaTest: 0.5,
           })
@@ -541,7 +774,7 @@ export class KingdomScene25D {
       const glowMat = new THREE.MeshBasicMaterial({
         map: this.radialGlowTex,
         transparent: true,
-        opacity: a.activated ? 0.72 : 0.0,
+        opacity: a.activated ? 0.34 : 0.0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -555,8 +788,9 @@ export class KingdomScene25D {
     }
 
     // Pickups (Water amphora, Smooth brook stone, Bronze shield armor)
-    for (let i = 0; i < snapshot.waters.length; i += 1) {
+    for (let i = 0; i < waterCount; i += 1) {
       const w = snapshot.waters[i];
+      if (!w) continue;
       const wp = bloodToWorld(w.x, w.y);
       const tex = this.kingdom
         ? (w.kind === PICKUP_ARMOR
@@ -589,7 +823,8 @@ export class KingdomScene25D {
   }
 
   _syncEnemies(snapshot, time) {
-    while (this.enemySprites.length < snapshot.enemies.length) {
+    const eCount = snapshot.enemyCount ?? snapshot.enemies.length;
+    while (this.enemySprites.length < eCount) {
       const mat = this.kingdom
         ? new THREE.MeshStandardMaterial({
             roughness: 0.86,
@@ -615,7 +850,7 @@ export class KingdomScene25D {
 
     for (let i = 0; i < this.enemySprites.length; i += 1) {
       const slot = this.enemySprites[i];
-      const e = snapshot.enemies[i];
+      const e = i < eCount ? snapshot.enemies[i] : null;
       if (!e || !e.active) {
         slot.mesh.visible = false;
         continue;
@@ -737,12 +972,17 @@ export class KingdomScene25D {
 
   _updateEmbers(time, litAltarPos) {
     const pos = this.emberPoints.geometry.attributes.position;
+    const camX = this.smoothCamX ?? 10;
+    const span = 44;
     for (let i = 0; i < this.emberMeta.length; i += 1) {
       const m = this.emberMeta[i];
       const y = ((time * m.vy + m.phase) % 4.6) + 0.25;
-      let x = m.baseX + Math.sin(time * 1.2 + m.phase) * 0.6;
+      let x;
       if (m.isAltar && litAltarPos) {
         x = litAltarPos.x + Math.sin(time * 2.1 + m.phase) * 1.3;
+      } else {
+        const rel = (((m.baseX - camX) % span) + span) % span;
+        x = camX + rel - span * 0.5 + Math.sin(time * 1.2 + m.phase) * 0.6;
       }
       pos.setXYZ(i, x, y, pos.getZ(i));
     }
@@ -819,7 +1059,9 @@ export class KingdomScene25D {
   }
 
   triggerShake(amount = 0.25) {
-    this.screenShake = Math.max(this.screenShake, amount);
+    // Support both Sandbox 3D shake (0.1..0.4) and main.js pixel shake (3..10)
+    const scaled = amount > 1 ? Math.min(0.45, amount * 0.045) : amount;
+    this.screenShake = Math.max(this.screenShake, this.reducedMotion ? 0 : scaled);
   }
 
   resize(width, height) {
@@ -839,15 +1081,46 @@ export class KingdomScene25D {
     }
   }
 
+  _levelWidthForStage(stageId) {
+    if (stageId === 2) return 14400;
+    if (stageId === 3) return 9200;
+    if (stageId === 4) return 2400;
+    return 8800;
+  }
+
   render(snapshot, time, dt, fps = 60) {
     this._syncLevelGeometry(snapshot);
     this.skyMat.uniforms.uTime.value = time;
+    if (snapshot.stageId === 2) {
+      this.skyMat.uniforms.uStageTint.value.set(1.14, 0.92, 0.78);
+    } else if (snapshot.stageId === 3) {
+      this.skyMat.uniforms.uStageTint.value.set(0.95, 0.78, 0.96);
+    } else {
+      this.skyMat.uniforms.uStageTint.value.set(1.06, 0.96, 0.90);
+    }
+
+    // Dynamic Goliath embedded spear platform (PLAT_SPEAR)
+    if (this.spearPlatMesh) {
+      const spIdx = snapshot.spearPlatIdx;
+      const spTimer = snapshot.spearPlatTimer || 0;
+      const spPlat = spIdx >= 0 && spIdx < snapshot.platforms.length ? snapshot.platforms[spIdx] : null;
+      if (spPlat && spTimer > 0 && spPlat.w > 0) {
+        const sw = spPlat.w * WORLD_SCALE;
+        const wp = bloodToWorld(spPlat.x + spPlat.w * 0.5, spPlat.y);
+        this.spearPlatMesh.visible = true;
+        this.spearPlatMesh.position.set(wp.x, wp.y - 0.12, 0.35);
+        this.spearPlatMesh.scale.set(sw, 1, 1);
+      } else {
+        this.spearPlatMesh.visible = false;
+      }
+    }
 
     // Camera follows Blood camera_x smoothly with subtle hit-shake (zero drift)
+    const maxCamX = Math.max(8.2, (this._levelWidthForStage(snapshot.stageId) - 480) * WORLD_SCALE);
     const camCenterBloodX = snapshot.cameraX + 480;
-    const targetCamX = Math.max(8.2, Math.min(41.8, camCenterBloodX * WORLD_SCALE));
+    const targetCamX = Math.max(8.2, Math.min(maxCamX, camCenterBloodX * WORLD_SCALE));
     if (this.smoothCamX === undefined) this.smoothCamX = targetCamX;
-    this.smoothCamX += (targetCamX - this.smoothCamX) * Math.min(1, dt * 10);
+    this.smoothCamX += (targetCamX - this.smoothCamX) * Math.min(1, Math.max(0.08, dt * 10));
     this.screenShake = Math.max(0, this.screenShake - dt * 1.4);
     const sx = (Math.random() - 0.5) * this.screenShake;
     const sy = (Math.random() - 0.5) * this.screenShake * 0.6;
@@ -870,11 +1143,25 @@ export class KingdomScene25D {
     this.camera.position.set(this.smoothCamX + sx, camY + sy, camZ);
     this.camera.lookAt(this.smoothCamX, lookY, 0);
 
-    // Keep sky & parallax planes locked relative to camera
+    // Keep sky, parallax hills & foreground reeds tracking across full 14,400px stages
     this.skyMesh.position.x = this.smoothCamX;
-    this.distantGoliath.position.x = this.smoothCamX * 0.92 + 12;
-    this.farHills.forEach((h, i) => { h.position.x = (i - 1) * 38 + this.smoothCamX * 0.72; });
-    this.midHills.forEach((h, i) => { h.position.x = (i - 1) * 32 + this.smoothCamX * 0.42; });
+    this.distantGoliath.visible = snapshot.stageId === 3 || snapshot.stageId === 4;
+    this.distantGoliath.position.x = this.smoothCamX + 10.5;
+    this.farHills.forEach((h, i) => {
+      const span = 38;
+      const base = -Math.floor((this.smoothCamX * 0.28) / span) * span + this.smoothCamX * 0.28;
+      h.position.x = this.smoothCamX + (i - 1) * span - (base % span);
+    });
+    this.midHills.forEach((h, i) => {
+      const span = 32;
+      const base = (this.smoothCamX * 0.58) % span;
+      h.position.x = this.smoothCamX + (i - 1) * span - base;
+    });
+    const reedSpan = this.foregroundReeds.length * 3.1;
+    this.foregroundReeds.forEach((rm, i) => {
+      const rel = (((i * 3.1 - this.smoothCamX) % reedSpan) + reedSpan) % reedSpan;
+      rm.position.x = this.smoothCamX + rel - reedSpan * 0.5;
+    });
 
     // Update Player sprite & animation
     const p = snapshot.player;
@@ -966,6 +1253,7 @@ export class KingdomScene25D {
     this._syncEnemies(snapshot, time);
     const activeWavePos = this._syncWaves(snapshot);
     this._updateEmbers(time, mainLitAltar);
+    this.updateParticles(dt);
 
     // Dynamic lights
     this.lighting.update(time, altarLightsInfo, activeWavePos, pPos);

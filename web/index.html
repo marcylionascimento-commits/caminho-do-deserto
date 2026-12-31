@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Caminho do Deserto · Davi (1 Samuel 16–17)</title>
   <link
     rel="icon"
@@ -15,7 +15,15 @@
     href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="styles.css?v=0.4.0" />
+  <link rel="stylesheet" href="styles.css?v=0.6.0" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <main class="stage-shell" aria-label="Caminho do Deserto">
@@ -198,6 +206,10 @@
         </div>
 
         <div class="touch-cluster touch-actions">
+          <button type="button" class="touch-btn touch-special" id="touch-special" aria-label="Corte da Unção">
+            <span class="touch-special-glyph" aria-hidden="true">✦</span>
+            <span class="touch-special-tag">Unção</span>
+          </button>
           <button type="button" class="touch-btn touch-weapon" id="touch-weapon" aria-label="Alternar arma">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 12a8 8 0 0 1 13.7-5.6L20 9" />
@@ -235,7 +247,10 @@
             <button type="button" class="stage-btn" data-stage="2" id="btn-stage-2" aria-pressed="false">Fase 2 · Camelo</button>
             <button type="button" class="stage-btn" data-stage="3" id="btn-stage-3" aria-pressed="false">Fase 3 · Vale de Elá</button>
           </div>
-          <button type="button" id="btn-start" class="cta-btn">Jogar</button>
+          <div class="title-actions">
+            <button type="button" id="btn-start" class="cta-btn">Jogar</button>
+            <a href="sandbox.html" class="sandbox-link">Sandbox HD-2D</a>
+          </div>
           <p class="controls-hint">A/D mover · Espaço pular · J/Z/Clique atacar · Q trocar arma · Esc/P pausar</p>
         </div>
       </section>
@@ -311,16 +326,17 @@
       Tela cheia (paisagem)
     </button>
 
-    <p class="wasm-credit" aria-hidden="true">Motor em Blood · WebAssembly · Arte Chibi Cel-Shaded · 1 Samuel 16–17</p>
+    <p class="wasm-credit" aria-hidden="true">Motor em Blood · WebAssembly · HD-2D Three.js · 1 Samuel 16–17</p>
   </main>
 
-  <script defer src="game-wasm.js?v=0.4.1"></script>
+  <script defer src="game-wasm.js?v=0.4.2"></script>
   <script defer src="audio.js?v=0.4.0"></script>
   <script defer src="art/chibi_renderer.js?v=0.4.0"></script>
   <script defer src="world/parallax_biblical.js?v=0.4.0"></script>
   <script defer src="renderer.js?v=0.4.0"></script>
   <script defer src="scenes/dialogue.js?v=0.4.0"></script>
   <script defer src="scenes/scroll.js?v=0.4.0"></script>
-  <script defer src="main.js?v=0.4.1"></script>
+  <script type="module" src="src/renderer3d/campaign_renderer_adapter.js?v=0.6.0"></script>
+  <script defer src="main.js?v=0.6.0"></script>
 </body>
 </html>
