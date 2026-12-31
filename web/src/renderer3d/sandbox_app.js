@@ -23,6 +23,7 @@ import { KingdomScene25D } from './scene_25d.js';
 import { KingdomSpriteAtlas } from './kingdom_atlas.js';
 
 const dom = {
+  stage: document.getElementById('sb-stage'),
   glCanvas: document.getElementById('sb-gl-canvas'),
   debugCanvas: document.getElementById('sb-debug-canvas'),
   preloader: document.getElementById('sb-preloader'),
@@ -33,6 +34,12 @@ const dom = {
   barWater: document.getElementById('sb-bar-water'),
   barAnoint: document.getElementById('sb-bar-anoint'),
   toast: document.getElementById('sb-toast'),
+  actionsMenu: document.getElementById('sb-actions-menu'),
+  btnDrawer: document.getElementById('sb-btn-drawer'),
+  btnFs: document.getElementById('sb-btn-fs'),
+  btnFsMobile: document.getElementById('sb-btn-fs-mobile'),
+  btnPauseMobile: document.getElementById('sb-btn-pause-mobile'),
+  rotatePill: document.getElementById('sb-rotate-pill'),
   btnMount: document.getElementById('sb-btn-mount'),
   btnBear: document.getElementById('sb-btn-bear'),
   btnLion: document.getElementById('sb-btn-lion'),
@@ -42,6 +49,14 @@ const dom = {
   pauseOverlay: document.getElementById('sb-pause-overlay'),
   btnResume: document.getElementById('sb-btn-resume'),
   btnRestart: document.getElementById('sb-btn-restart'),
+  touchControls: document.getElementById('sb-touch-controls'),
+  touchDpad: document.getElementById('sb-touch-dpad'),
+  touchLeft: document.getElementById('sb-touch-left'),
+  touchRight: document.getElementById('sb-touch-right'),
+  touchAttack: document.getElementById('sb-touch-attack'),
+  touchJump: document.getElementById('sb-touch-jump'),
+  touchSpecial: document.getElementById('sb-touch-special'),
+  touchMount: document.getElementById('sb-touch-mount'),
 };
 
 const bridge = new BloodWasmBridge();
@@ -50,6 +65,7 @@ let paused = false;
 let toastTimer = 0;
 
 const keys = new Set();
+const touchHeld = { left: false, right: false, jump: false, attack: false };
 let pendingJump = false;
 let pendingAtkPress = false;
 let pendingAtkRelease = false;
@@ -66,18 +82,50 @@ function showToast(msg, dur = 1.9) {
   toastTimer = dur;
 }
 
+function setDrawerOpen(open) {
+  if (!dom.actionsMenu || !dom.btnDrawer) return;
+  dom.actionsMenu.classList.toggle('is-drawer-open', open);
+  dom.btnDrawer.setAttribute('aria-expanded', String(open));
+  dom.btnDrawer.classList.toggle('is-active', open);
+}
+
+function clearInputs() {
+  keys.clear();
+  touchHeld.left = false;
+  touchHeld.right = false;
+  touchHeld.jump = false;
+  touchHeld.attack = false;
+  pendingJump = false;
+  pendingAtkPress = false;
+  pendingAtkRelease = false;
+  dom.touchLeft?.classList.remove('is-pressed');
+  dom.touchRight?.classList.remove('is-pressed');
+  dom.touchJump?.classList.remove('is-pressed');
+  dom.touchAttack?.classList.remove('is-pressed');
+}
+
 function setPaused(next) {
   paused = next;
+  if (paused) setDrawerOpen(false);
   if (dom.pauseOverlay) {
     dom.pauseOverlay.classList.toggle('is-open', paused);
     dom.pauseOverlay.setAttribute('aria-hidden', String(!paused));
   }
-  if (dom.btnPause) dom.btnPause.classList.toggle('is-active', paused);
-  if (paused) {
-    keys.clear();
-    pendingJump = false;
-    pendingAtkPress = false;
-    pendingAtkRelease = false;
+  dom.btnPause?.classList.toggle('is-active', paused);
+  dom.btnPauseMobile?.classList.toggle('is-active', paused);
+  if (paused) clearInputs();
+}
+
+function syncMountButtons(mounted) {
+  const isMounted = Boolean(mounted);
+  if (dom.btnMount) {
+    dom.btnMount.classList.toggle('is-active', isMounted);
+    dom.btnMount.textContent = isMounted ? 'Descer (M)' : 'Montar (M)';
+  }
+  if (dom.touchMount) {
+    dom.touchMount.classList.toggle('is-active', isMounted);
+    const tag = dom.touchMount.querySelector('.hd-touch-tag');
+    if (tag) tag.textContent = isMounted ? 'Descer' : 'Montar';
   }
 }
 
@@ -85,10 +133,7 @@ function toggleMount() {
   if (!bridge.exports || paused) return;
   bridge.toggleMount();
   const snap = bridge.getSnapshot();
-  if (dom.btnMount) {
-    dom.btnMount.classList.toggle('is-active', Boolean(snap.player.mounted));
-    dom.btnMount.textContent = snap.player.mounted ? 'Descer (M)' : 'Montar (M)';
-  }
+  syncMountButtons(snap.player.mounted);
   showToast(snap.player.mounted ? 'Montado no Jumento' : 'A pé');
 }
 
@@ -101,6 +146,7 @@ function spawnEnemyNearPlayer(kind, label, offsetX = 290) {
     showToast(`${label} invocado`);
     if (kind === ENEMY_GOLIATH && scene25d) scene25d.triggerShake(0.32);
   }
+  setDrawerOpen(false);
 }
 
 function castSpecialWave() {
@@ -117,27 +163,51 @@ function castSpecialWave() {
 function toggleDebug() {
   if (!scene25d) return;
   scene25d.debugEnabled = !scene25d.debugEnabled;
-  if (dom.btnDebug) dom.btnDebug.classList.toggle('is-active', scene25d.debugEnabled);
+  dom.btnDebug?.classList.toggle('is-active', scene25d.debugEnabled);
+  setDrawerOpen(false);
 }
 
 function restartSandbox() {
   if (!bridge.exports) return;
   bridge.startSandbox();
   if (scene25d) scene25d.builtLevelKey = '';
-  if (dom.btnMount) {
-    dom.btnMount.classList.remove('is-active');
-    dom.btnMount.textContent = 'Montar (M)';
-  }
+  syncMountButtons(false);
   setPaused(false);
   showToast('Sandbox reiniciada');
 }
 
+function resizeScene() {
+  if (!scene25d || !dom.glCanvas?.parentElement) return;
+  const rect = dom.glCanvas.parentElement.getBoundingClientRect();
+  scene25d.resize(Math.floor(rect.width), Math.floor(rect.height));
+}
+
+function toggleFullscreenLandscape() {
+  const target = dom.stage || document.documentElement;
+  if (!document.fullscreenElement) {
+    const req = target.requestFullscreen || target.webkitRequestFullscreen;
+    if (req) {
+      Promise.resolve(req.call(target)).then(() => {
+        if (screen.orientation?.lock) {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+        setTimeout(resizeScene, 120);
+      }).catch(() => {});
+    }
+  } else {
+    const ex = document.exitFullscreen || document.webkitExitFullscreen;
+    if (ex) {
+      Promise.resolve(ex.call(document)).then(() => setTimeout(resizeScene, 120)).catch(() => {});
+    }
+  }
+}
+
 function buildInputMask() {
   let mask = 0;
-  if (keys.has('ArrowLeft') || keys.has('KeyA')) mask |= INPUT_LEFT;
-  if (keys.has('ArrowRight') || keys.has('KeyD')) mask |= INPUT_RIGHT;
-  if (keys.has('Space') || keys.has('ArrowUp') || keys.has('KeyW')) mask |= INPUT_JUMP_HELD;
-  if (keys.has('KeyE') || keys.has('KeyJ') || keys.has('KeyZ')) mask |= INPUT_ATTACK_HELD;
+  if (keys.has('ArrowLeft') || keys.has('KeyA') || touchHeld.left) mask |= INPUT_LEFT;
+  if (keys.has('ArrowRight') || keys.has('KeyD') || touchHeld.right) mask |= INPUT_RIGHT;
+  if (keys.has('Space') || keys.has('ArrowUp') || keys.has('KeyW') || touchHeld.jump) mask |= INPUT_JUMP_HELD;
+  if (keys.has('KeyE') || keys.has('KeyJ') || keys.has('KeyZ') || touchHeld.attack) mask |= INPUT_ATTACK_HELD;
   if (pendingJump) mask |= INPUT_JUMP_PRESSED;
   if (pendingAtkPress) mask |= INPUT_ATTACK_PRESSED;
   if (pendingAtkRelease) mask |= INPUT_ATTACK_RELEASED;
@@ -156,6 +226,75 @@ function updateHud(snap) {
     const anointPct = p.stamina >= 30 ? 100 : (p.stamina / 30) * 100;
     dom.barAnoint.style.width = `${Math.max(0, Math.min(100, anointPct))}%`;
   }
+}
+
+function bindTouchButton(el, onDown, onUp = null) {
+  if (!el) return;
+  el.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    el.classList.add('is-pressed');
+    if (el.setPointerCapture) {
+      try { el.setPointerCapture(ev.pointerId); } catch (_) {}
+    }
+    onDown();
+  });
+  const end = (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    el.classList.remove('is-pressed');
+    if (onUp) onUp();
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('contextmenu', (ev) => ev.preventDefault());
+}
+
+function bindTouchDpad() {
+  if (!dom.touchDpad) return;
+  const updateFromPointer = (clientX) => {
+    const rect = dom.touchDpad.getBoundingClientRect();
+    const mid = rect.left + rect.width * 0.5;
+    touchHeld.left = clientX < mid;
+    touchHeld.right = clientX >= mid;
+    dom.touchLeft?.classList.toggle('is-pressed', touchHeld.left);
+    dom.touchRight?.classList.toggle('is-pressed', touchHeld.right);
+  };
+  dom.touchDpad.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (paused) return;
+    if (dom.touchDpad.setPointerCapture) {
+      try { dom.touchDpad.setPointerCapture(ev.pointerId); } catch (_) {}
+    }
+    updateFromPointer(ev.clientX);
+  });
+  dom.touchDpad.addEventListener('pointermove', (ev) => {
+    if (ev.buttons === 0 && ev.pointerType === 'mouse') return;
+    if (touchHeld.left || touchHeld.right) {
+      ev.preventDefault();
+      updateFromPointer(ev.clientX);
+    }
+  });
+  const clearDpad = (ev) => {
+    ev.preventDefault();
+    touchHeld.left = false;
+    touchHeld.right = false;
+    dom.touchLeft?.classList.remove('is-pressed');
+    dom.touchRight?.classList.remove('is-pressed');
+  };
+  dom.touchDpad.addEventListener('pointerup', clearDpad);
+  dom.touchDpad.addEventListener('pointercancel', clearDpad);
+  dom.touchDpad.addEventListener('contextmenu', (ev) => ev.preventDefault());
+}
+
+function syncTouchVisibility() {
+  if (!dom.touchControls) return;
+  const hasTouch =
+    window.matchMedia('(pointer: coarse)').matches ||
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0;
+  dom.touchControls.classList.toggle('is-touch-visible', hasTouch);
 }
 
 function bindEvents() {
@@ -202,19 +341,79 @@ function bindEvents() {
   });
 
   window.addEventListener('resize', () => {
-    if (!scene25d) return;
-    const rect = dom.glCanvas.parentElement.getBoundingClientRect();
-    scene25d.resize(Math.floor(rect.width), Math.floor(rect.height));
+    resizeScene();
+    syncTouchVisibility();
+  });
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => {
+      resizeScene();
+      syncTouchVisibility();
+    }, 120);
+  });
+  document.addEventListener('fullscreenchange', () => {
+    const fs = Boolean(document.fullscreenElement);
+    dom.btnFs?.classList.toggle('is-active', fs);
+    dom.btnFsMobile?.classList.toggle('is-active', fs);
+    setTimeout(resizeScene, 120);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearInputs();
   });
 
-  dom.btnMount?.addEventListener('click', toggleMount);
+  // Close mobile drawer when tapping outside
+  document.addEventListener('pointerdown', (ev) => {
+    if (!dom.actionsMenu?.classList.contains('is-drawer-open')) return;
+    if (dom.actionsMenu.contains(ev.target) || dom.btnDrawer?.contains(ev.target)) return;
+    setDrawerOpen(false);
+  });
+
+  dom.btnDrawer?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const isOpen = dom.actionsMenu?.classList.contains('is-drawer-open');
+    setDrawerOpen(!isOpen);
+  });
+
+  dom.btnMount?.addEventListener('click', () => {
+    toggleMount();
+    setDrawerOpen(false);
+  });
   dom.btnBear?.addEventListener('click', () => spawnEnemyNearPlayer(ENEMY_BEAR, 'Urso Sírio', 280));
   dom.btnLion?.addEventListener('click', () => spawnEnemyNearPlayer(ENEMY_LION, 'Leão de Judá', 300));
   dom.btnGoliath?.addEventListener('click', () => spawnEnemyNearPlayer(ENEMY_GOLIATH, 'Golias de Gate', 360));
   dom.btnDebug?.addEventListener('click', toggleDebug);
+  dom.btnFs?.addEventListener('click', toggleFullscreenLandscape);
+  dom.btnFsMobile?.addEventListener('click', toggleFullscreenLandscape);
+  dom.rotatePill?.addEventListener('click', toggleFullscreenLandscape);
   dom.btnPause?.addEventListener('click', () => setPaused(!paused));
+  dom.btnPauseMobile?.addEventListener('click', () => setPaused(!paused));
   dom.btnResume?.addEventListener('click', () => setPaused(false));
   dom.btnRestart?.addEventListener('click', restartSandbox);
+
+  // Smartphone touch controls
+  bindTouchDpad();
+  bindTouchButton(
+    dom.touchJump,
+    () => {
+      if (paused) return;
+      touchHeld.jump = true;
+      pendingJump = true;
+    },
+    () => { touchHeld.jump = false; }
+  );
+  bindTouchButton(
+    dom.touchAttack,
+    () => {
+      if (paused) return;
+      touchHeld.attack = true;
+      pendingAtkPress = true;
+    },
+    () => {
+      touchHeld.attack = false;
+      pendingAtkRelease = true;
+    }
+  );
+  bindTouchButton(dom.touchSpecial, () => castSpecialWave());
+  bindTouchButton(dom.touchMount, () => toggleMount());
 }
 
 async function boot() {
@@ -245,6 +444,7 @@ async function boot() {
     setPreloader(86, 'Carregando fase Sandbox (2.400 px)...');
     const initialSnap = bridge.startSandbox();
     updateHud(initialSnap);
+    syncTouchVisibility();
     bindEvents();
 
     setPreloader(100, 'Pronto!');
