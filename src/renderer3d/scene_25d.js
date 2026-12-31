@@ -336,7 +336,7 @@ export class KingdomScene25D {
         roughness: 0.92,
         metalness: 0.04,
       });
-      const geo = new THREE.BoxGeometry(w, h, p.kind === 0 ? 2.4 : 1.5);
+      const geo = new THREE.BoxGeometry(w, h, p.kind === 0 ? 1.2 : 0.72);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(top.x, top.y - h * 0.5, 0);
       this.scene.add(mesh);
@@ -473,7 +473,7 @@ export class KingdomScene25D {
 
       slot.mat.map = texArr[frame];
       slot.mat.color.set(e.hitFlash > 0 ? '#fff0c8' : '#ffffff');
-      slot.mesh.position.set(wp.x, wp.y, 0.05);
+      slot.mesh.position.set(wp.x, wp.y, 0.52);
       slot.mesh.scale.set(e.facing < 0 ? -sx : sx, sy, 1);
     }
   }
@@ -681,7 +681,7 @@ export class KingdomScene25D {
     const baseW = p.mounted ? 2.25 : 1.5;
     const baseH = p.mounted ? 2.25 : 1.8;
     const dir = p.facing < 0 ? -1 : 1;
-    this.playerMesh.position.set(pPos.x, pPos.y, 0.12);
+    this.playerMesh.position.set(pPos.x, pPos.y, 0.62);
     this.playerMesh.scale.set(dir * (baseW / 1.5) * p.squashX, (baseH / 1.8) * p.squashY, 1);
 
     // Update Altars & gather lit positions for PointLights + water reflection shimmer
