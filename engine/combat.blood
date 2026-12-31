@@ -45,6 +45,8 @@ pub fn apply_player_damage(mut s: GameState, raw_damage: i32, source_x: f32) -> 
     s.player.attack_state = ATK_NONE
     s.player.charge_time = 0.0
     s.player.charge_notified = 0
+    s.pray_timer = 0.0
+    s.pray_altar_idx = -1
     s.hitstop_timer = HITSTOP_LIGHT
 
     if s.player.hp <= 0 {
@@ -96,7 +98,7 @@ pub fn spawn_projectile(
 
 pub fn cast_anointing_wave(mut s: GameState) -> u32 {
     if s.player.stamina < SPECIAL_STAMINA_COST {
-        return 0
+        return EVENT_SPECIAL_FAIL
     }
     let dir = s.player.facing.to_f32()
     let sy = if s.player.mounted == 1 { s.player.y - 44.0 } else { s.player.y - 28.0 }
@@ -116,6 +118,8 @@ pub fn cast_anointing_wave(mut s: GameState) -> u32 {
     if !spawned {
         return 0
     }
+    s.pray_timer = 0.0
+    s.pray_altar_idx = -1
     s.player.stamina = clamp_stamina(s.player.stamina - SPECIAL_STAMINA_COST, s.player.max_stamina)
     s.player.attack_state = ATK_SPECIAL_RELEASE
     s.player.attack_timer = 0.24
@@ -132,15 +136,15 @@ pub fn cast_anointed_stone(mut s: GameState) -> u32 {
     let use_smooth = s.player.smooth_stones > 0
     let cost = if use_smooth { SMOOTH_STONE_STAMINA_COST } else { SLING_STAMINA_COST }
     if s.player.stamina < cost {
-        return 0
+        return EVENT_SPECIAL_FAIL
     }
     let dir = s.player.facing.to_f32()
-    let sy = if s.player.mounted == 1 { s.player.y - 46.0 } else { s.player.y - 40.0 }
+    let sy = if s.player.mounted == 1 { s.player.y - 48.0 } else { s.player.y - 46.0 }
     let vx_boost = if s.player.mounted == 1 { s.player.vx * 0.30 } else { 0.0 }
     let p_kind = if use_smooth { PROJ_SMOOTH_STONE } else { PROJ_ANOINTED_STONE }
     let p_dmg = if use_smooth { SMOOTH_STONE_DAMAGE } else { SLING_SPECIAL_DAMAGE }
     let p_spd: f32 = if use_smooth { 860.0 } else { 780.0 }
-    let p_vy: f32 = if use_smooth { -58.0 } else { 0.0 }
+    let p_vy: f32 = -135.0
     let p_rad: f32 = if use_smooth { 15.0 } else { 14.0 }
 
     let spawned = spawn_projectile(
@@ -160,6 +164,8 @@ pub fn cast_anointed_stone(mut s: GameState) -> u32 {
     if use_smooth {
         s.player.smooth_stones = s.player.smooth_stones - 1
     }
+    s.pray_timer = 0.0
+    s.pray_altar_idx = -1
     s.player.stamina = clamp_stamina(s.player.stamina - cost, s.player.max_stamina)
     s.player.attack_state = ATK_SPECIAL_RELEASE
     s.player.attack_timer = 0.20
@@ -169,6 +175,13 @@ pub fn cast_anointed_stone(mut s: GameState) -> u32 {
     s.player.squash_y = 0.88
     s.hitstop_timer = 0.028
     EVENT_ANOINTED_STONE
+}
+
+priv fn record_damage(mut s: GameState, dmg: i32, x: f32, y: f32, flags: u32) {
+    s.last_damage_value = dmg
+    s.last_damage_x = x
+    s.last_damage_y = y
+    s.last_damage_flags = flags
 }
 
 // Applies damage to an enemy slot.
@@ -192,6 +205,7 @@ pub fn damage_enemy(mut s: GameState, idx: u64, dmg: i32, hit_dir: i32, hit_flag
         s.enemies[idx].vx = hit_dir.to_f32() * 90.0
         s.enemies[idx].hit_flash = 0.14
         s.hitstop_timer = HITSTOP_LIGHT
+        record_damage(mut s, 0, s.enemies[idx].x, s.enemies[idx].y - 58.0, 3)
         return EVENT_BLOCKED
     }
 
@@ -208,36 +222,36 @@ pub fn damage_enemy(mut s: GameState, idx: u64, dmg: i32, hit_dir: i32, hit_flag
             s.defeated_count = s.defeated_count + 1
             s.boss_active = 2
             s.arena_lock_x = 0.0
+            s.goliath_is_stunned = 0
+            s.goliath_forehead_open = 0
             s.player.sword_unlocked = 1
             s.hitstop_timer = HITSTOP_BOSS
+            record_damage(mut s, dmg, s.enemies[idx].x, s.enemies[idx].y - 78.0, 2)
             return EVENT_HIT_ENEMY | EVENT_ENEMY_KO | EVENT_SWORD_UNLOCK
         }
 
-        if base_flag == 2 {
-            // Pedra Ungida / Pedra Lisa stuns Goliath (huge forehead bonus!)
-            if is_forehead {
-                actual_dmg = dmg + (dmg / 3)
-            }
+        if state == AI_STAGGER {
+            // STUNNED window: ALL attacks deal real HP damage!
+            actual_dmg = dmg + (dmg / 3)
+            s.hitstop_timer = HITSTOP_HEAVY
+            record_damage(mut s, actual_dmg, s.enemies[idx].x, s.enemies[idx].y - 82.0, 2)
+        } else if base_flag == 2 && is_forehead && goliath_is_forehead_exposed(state) {
+            // ONLY a charged/powerful Sling stone hitting the exposed forehead triggers STUNNED!
+            actual_dmg = dmg
             s.enemies[idx].ai_state = AI_STAGGER
             s.enemies[idx].state_timer = GOLIATH_STUN_SECONDS
-            s.enemies[idx].vx = hit_dir.to_f32() * 120.0
+            s.enemies[idx].vx = hit_dir.to_f32() * 90.0
+            s.goliath_is_stunned = 1
+            s.goliath_forehead_open = 0
             s.hitstop_timer = HITSTOP_BOSS
+            record_damage(mut s, actual_dmg, s.enemies[idx].x, s.enemies[idx].y - 96.0, 2)
             events = events | EVENT_BOSS_STUN
-        } else if state == AI_STAGGER {
-            // Punish window: 1.5x critical damage while Goliath is stunned
-            actual_dmg = dmg + (dmg / 2)
-            s.hitstop_timer = HITSTOP_HEAVY
-        } else if is_forehead {
-            // Forehead exposed hits pierce bronze armor!
-            actual_dmg = dmg + (dmg / 2)
-            s.hitstop_timer = HITSTOP_HEAVY
-        } else if is_frontal && base_flag == 0 {
-            // Bronze breastplate & shield deflect frontal chest hits
+        } else {
+            // Mandatory immunity rule: dmg == 0 while is_stunned == false!
             s.enemies[idx].hit_flash = 0.12
             s.hitstop_timer = HITSTOP_LIGHT
+            record_damage(mut s, 0, s.enemies[idx].x, s.enemies[idx].y - 72.0, 3)
             return EVENT_BLOCKED
-        } else {
-            s.hitstop_timer = HITSTOP_LIGHT
         }
 
         s.enemies[idx].hp = clamp_hp(s.enemies[idx].hp - actual_dmg, s.enemies[idx].max_hp)
@@ -249,6 +263,8 @@ pub fn damage_enemy(mut s: GameState, idx: u64, dmg: i32, hit_dir: i32, hit_flag
             s.enemies[idx].ai_state = AI_BOSS_KNEEL
             s.enemies[idx].state_timer = 0.0
             s.enemies[idx].vx = 0.0
+            s.goliath_is_stunned = 1
+            s.goliath_forehead_open = 0
             s.hitstop_timer = HITSTOP_BOSS
             return events | EVENT_BOSS_KNEEL
         }
@@ -275,6 +291,7 @@ pub fn damage_enemy(mut s: GameState, idx: u64, dmg: i32, hit_dir: i32, hit_flag
 
     s.enemies[idx].hp = clamp_hp(s.enemies[idx].hp - actual_dmg, s.enemies[idx].max_hp)
     s.enemies[idx].hit_flash = 0.20
+    record_damage(mut s, actual_dmg, s.enemies[idx].x, s.enemies[idx].y - enemy_height(kind) - 8.0, 1)
 
     if s.enemies[idx].hp <= 0 {
         s.enemies[idx].active = 0
@@ -329,14 +346,14 @@ pub fn update_waves(mut s: GameState, dt: f32) -> u32 {
 
             if kind == PROJ_SLING_STONE {
                 s.waves[w].vy = s.waves[w].vy + 390.0 * dt
-            } else if kind == PROJ_SMOOTH_STONE {
-                s.waves[w].vy = s.waves[w].vy + 90.0 * dt
+            } else if kind == PROJ_SMOOTH_STONE || kind == PROJ_ANOINTED_STONE {
+                s.waves[w].vy = s.waves[w].vy + 40.0 * dt
             } else if kind == PROJ_ENEMY_JAVELIN && s.waves[w].vy != 0.0 {
                 s.waves[w].vy = s.waves[w].vy + 180.0 * dt
             } else if kind == PROJ_FALLING_ROCK {
                 s.waves[w].vy = std.f32.min(540.0, s.waves[w].vy + 580.0 * dt)
             } else if kind == PROJ_BOSS_SPEAR {
-                s.waves[w].vy = s.waves[w].vy + 360.0 * dt
+                s.waves[w].vy = s.waves[w].vy + 420.0 * dt
             } else if kind == PROJ_ANOINTING_WAVE {
                 s.waves[w].radius = std.f32.min(50.0, s.waves[w].radius + 26.0 * dt)
             }
@@ -349,9 +366,10 @@ pub fn update_waves(mut s: GameState, dt: f32) -> u32 {
             let wy = s.waves[w].y
             let r = s.waves[w].radius
 
-            // Goliath thrown spear embeds into ground and becomes a temporary platform!
+            // Goliath thrown spear embeds persistently into ground!
             if kind == PROJ_BOSS_SPEAR && wy >= GROUND_Y - 12.0 {
-                events = events | embed_goliath_spear(mut s, wx)
+                let sdir: i32 = if s.waves[w].vx >= 0.0 { 1 } else { -1 }
+                events = events | embed_goliath_spear(mut s, wx, sdir)
                 s.waves[w] = empty_wave()
             } else if kind == PROJ_ENEMY_JAVELIN || kind == PROJ_BOSS_WAVE || kind == PROJ_BOSS_SPEAR || kind == PROJ_FALLING_ROCK {
                 let px = s.player.x
@@ -395,7 +413,7 @@ pub fn update_waves(mut s: GameState, dt: f32) -> u32 {
                             let ady = if dy < 0.0 { -dy } else { dy }
                             if adx < r + hw && ady < r + eh * 0.5 {
                                 s.waves[w].hit_mask = s.waves[w].hit_mask | bit
-                                let fh_flag: u32 = if is_boss && (goliath_is_forehead_hit(s.enemies[i].y, wy) || s.enemies[i].ai_state == AI_SLAM_TELEGRAPH || s.enemies[i].ai_state == AI_SPEAR_TELEGRAPH) {
+                                let fh_flag: u32 = if is_boss && goliath_forehead_hit(s.enemies[i].x, s.enemies[i].y, wx, wy, r) {
                                     4
                                 } else {
                                     0

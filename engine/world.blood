@@ -118,6 +118,22 @@ pub fn clear_world(mut s: GameState) {
     s.spear_plat_idx = -1
     s.spear_plat_timer = 0.0
     s.creek_x = 0.0
+    s.pray_timer = 0.0
+    s.pray_altar_idx = -1
+    s.near_altar_idx = -1
+    s.fire_pillar_timer = 0.0
+    s.fire_pillar_x = 0.0
+    s.embedded_spear_active = 0
+    s.embedded_spear_x = 0.0
+    s.embedded_spear_y = 0.0
+    s.embedded_spear_dir = 0
+    s.embedded_spear_timer = 0.0
+    s.goliath_forehead_open = 0
+    s.goliath_is_stunned = 0
+    s.last_damage_value = 0
+    s.last_damage_x = 0.0
+    s.last_damage_y = 0.0
+    s.last_damage_flags = 0
     s.platforms = default_platforms()
     s.hazards = default_hazards()
     s.altars = default_altars()
@@ -151,6 +167,14 @@ pub fn respawn_at_checkpoint(mut s: GameState) -> u32 {
     if s.stage_id == STAGE_CAMEL {
         s.camel_act = camel_act_for_x(s.player.x)
     }
+    s.pray_timer = 0.0
+    s.pray_altar_idx = -1
+    s.near_altar_idx = -1
+    s.fire_pillar_timer = 0.0
+    s.embedded_spear_active = 0
+    s.embedded_spear_timer = 0.0
+    s.goliath_forehead_open = 0
+    s.goliath_is_stunned = 0
     s.waves = default_waves()
 
     // Clear temporary embedded spear platform on respawn
@@ -193,38 +217,105 @@ pub fn respawn_at_checkpoint(mut s: GameState) -> u32 {
     EVENT_RESPAWN
 }
 
-pub fn update_altars(mut s: GameState, dt: f32) -> u32 {
+pub fn update_altars(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     let events: u32 = 0
     if s.altar_toast_timer > 0.0 {
         s.altar_toast_timer = std.f32.max(0.0, s.altar_toast_timer - dt)
     }
+    if s.fire_pillar_timer > 0.0 {
+        s.fire_pillar_timer = std.f32.max(0.0, s.fire_pillar_timer - dt)
+    }
 
     for i in 0..MAX_ALTARS {
-        if s.altars[i].active == 1 {
-            if s.altars[i].glow_timer > 0.0 {
-                s.altars[i].glow_timer = std.f32.max(0.0, s.altars[i].glow_timer - dt)
-            }
+        if s.altars[i].active == 1 && s.altars[i].glow_timer > 0.0 {
+            s.altars[i].glow_timer = std.f32.max(0.0, s.altars[i].glow_timer - dt)
+        }
+    }
 
+    // Stage 2 continuous mounted gallop keeps pass-by activation so auto-runner never stalls
+    if s.stage_id == STAGE_CAMEL {
+        s.near_altar_idx = -1
+        for i in 0..MAX_ALTARS {
+            if s.altars[i].active == 1 && s.altars[i].activated == 0 {
+                let dx = s.player.x - s.altars[i].x
+                let dy = s.player.y - s.altars[i].y
+                let adx = if dx < 0.0 { -dx } else { dx }
+                let ady = if dy < 0.0 { -dy } else { dy }
+                if adx < 48.0 && ady < 68.0 {
+                    s.altars[i].activated = 1
+                    s.altars[i].glow_timer = 1.6
+                    s.player.checkpoint_x = s.altars[i].x
+                    s.player.checkpoint_y = s.altars[i].y
+                    s.player.checkpoint_altar = i.to_i32()
+                    s.altar_toast_timer = 2.6
+                    if s.altars[i].heal_used == 0 {
+                        s.altars[i].heal_used = 1
+                        s.player.hp = clamp_hp(s.player.hp + ALTAR_HP_HEAL, s.player.max_hp)
+                        s.player.stamina = clamp_stamina(s.player.stamina + ALTAR_STAMINA_HEAL, s.player.max_stamina)
+                    }
+                    events = events | EVENT_ALTAR
+                }
+            }
+        }
+        return events
+    }
+
+    // Find nearest unlit altar for [F] Orar prompt (NEVER auto-ignites on proximity!)
+    let nearest: i32 = -1
+    let best_dist: f32 = 9999.0
+    for i in 0..MAX_ALTARS {
+        if s.altars[i].active == 1 && s.altars[i].activated == 0 {
             let dx = s.player.x - s.altars[i].x
             let dy = s.player.y - s.altars[i].y
             let adx = if dx < 0.0 { -dx } else { dx }
             let ady = if dy < 0.0 { -dy } else { dy }
+            if adx < 68.0 && ady < 72.0 && adx < best_dist {
+                best_dist = adx
+                nearest = i.to_i32()
+            }
+        }
+    }
+    s.near_altar_idx = nearest
 
-            if adx < 48.0 && ady < 68.0 && s.altars[i].activated == 0 {
-                s.altars[i].activated = 1
-                s.altars[i].glow_timer = 1.6
-                s.player.checkpoint_x = s.altars[i].x
-                s.player.checkpoint_y = s.altars[i].y
-                s.player.checkpoint_altar = i.to_i32()
+    // Start praying when player presses [F] next to an unlit altar
+    if (input_flags & INPUT_PRAY) != 0 && nearest >= 0 && s.player.on_ground == 1 && s.player.attack_state != ATK_PRAYING {
+        if s.player.mounted == 1 {
+            dismount_camel(mut s)
+        }
+        let ni = nearest.to_u64()
+        s.player.attack_state = ATK_PRAYING
+        s.player.vx = 0.0
+        s.player.charge_time = 0.0
+        s.player.charge_notified = 0
+        s.player.facing = if s.altars[ni].x >= s.player.x { 1 } else { -1 }
+        s.pray_timer = PRAY_DURATION
+        s.pray_altar_idx = nearest
+        return events
+    }
+
+    // Advance prayer timer -> Pillar of Fire descends from heaven & ignites altar!
+    if s.player.attack_state == ATK_PRAYING && s.pray_altar_idx >= 0 {
+        s.pray_timer = std.f32.max(0.0, s.pray_timer - dt)
+        if s.pray_timer <= 0.0 {
+            let idx = s.pray_altar_idx.to_u64()
+            s.player.attack_state = ATK_NONE
+            s.pray_altar_idx = -1
+            s.near_altar_idx = -1
+            if idx < MAX_ALTARS && s.altars[idx].active == 1 {
+                s.altars[idx].activated = 1
+                s.altars[idx].glow_timer = 2.0
+                s.player.checkpoint_x = s.altars[idx].x
+                s.player.checkpoint_y = s.altars[idx].y
+                s.player.checkpoint_altar = idx.to_i32()
                 s.altar_toast_timer = 2.6
-
-                if s.altars[i].heal_used == 0 {
-                    s.altars[i].heal_used = 1
+                s.fire_pillar_timer = FIRE_PILLAR_DURATION
+                s.fire_pillar_x = s.altars[idx].x
+                if s.altars[idx].heal_used == 0 {
+                    s.altars[idx].heal_used = 1
                     s.player.hp = clamp_hp(s.player.hp + ALTAR_HP_HEAL, s.player.max_hp)
                     s.player.stamina = clamp_stamina(s.player.stamina + ALTAR_STAMINA_HEAL, s.player.max_stamina)
                 }
-
-                events = events | EVENT_ALTAR
+                events = events | EVENT_ALTAR | EVENT_ALTAR_IGNITE_PILLAR
             }
         }
     }

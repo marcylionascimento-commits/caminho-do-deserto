@@ -36,7 +36,7 @@ pub fn weapon_spec(kind: u32) -> WeaponSpec {
             quick_damage: SWORD_QUICK_DAMAGE
             special_damage: SWORD_SPECIAL_DAMAGE
             special_stamina_cost: SPECIAL_STAMINA_COST
-            charge_time: 0.30
+            charge_time: 0.45
             swing_duration: 0.17
             reach: 78.0
             proj_kind: PROJ_ANOINTING_WAVE
@@ -127,8 +127,27 @@ pub fn toggle_weapon(mut s: GameState) -> u32 {
 
 priv fn update_attack(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     let events: u32 = 0
+    let special_req = (input_flags & INPUT_SPECIAL) != 0
+
+    // Prayer state: normal attacks stay paused; pressing Special cancels prayer cleanly.
+    if s.player.attack_state == ATK_PRAYING {
+        if special_req {
+            s.pray_timer = 0.0
+            s.pray_altar_idx = -1
+            s.player.attack_state = ATK_NONE
+        } else {
+            return events
+        }
+    }
+
     if (input_flags & INPUT_SWITCH_WEAPON) != 0 {
         events = events | toggle_weapon(mut s)
+    }
+
+    // Dedicated Special (KeyC): fires unconditionally regardless of slash/charge/jump/mount flags.
+    if special_req {
+        let ev_sp = cast_anointing_wave(mut s)
+        return events | ev_sp
     }
 
     let spec = weapon_spec(s.player.weapon_kind)
@@ -141,34 +160,52 @@ priv fn update_attack(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
         if s.player.attack_timer <= 0.0 {
             s.player.attack_state = ATK_NONE
             s.player.attack_timer = 0.0
+        } else {
+            return events
         }
-        return events
     }
 
     if s.player.attack_state == ATK_CHARGE {
         let needed_stamina = if spec.kind == WEAPON_SLING && s.player.smooth_stones > 0 {
             SMOOTH_STONE_STAMINA_COST
+        } else if spec.kind == WEAPON_SLING {
+            SLING_STAMINA_COST
         } else {
             spec.special_stamina_cost
         }
         if atk_held && !atk_released {
-            s.player.charge_time = s.player.charge_time + dt
+            s.player.charge_time = std.f32.min(2.0, s.player.charge_time + dt)
             if s.player.charge_time >= spec.charge_time && s.player.charge_notified == 0 && s.player.stamina >= needed_stamina {
                 s.player.charge_notified = 1
                 events = events | EVENT_CHARGE_READY
             }
             return events
         }
-        if s.player.charge_time >= spec.charge_time && s.player.stamina >= needed_stamina {
+        // Always release out of ATK_CHARGE cleanly (never stay stuck!)
+        let held_time = s.player.charge_time
+        s.player.charge_time = 0.0
+        s.player.charge_notified = 0
+        if held_time >= spec.charge_time {
             if spec.kind == WEAPON_SLING {
-                return events | cast_anointed_stone(mut s)
+                let ev_st = cast_anointed_stone(mut s)
+                if (ev_st & EVENT_ANOINTED_STONE) != 0 {
+                    return events | ev_st
+                }
+                return events | start_quick_attack(mut s, spec) | EVENT_SPECIAL_FAIL
             }
-            return events | cast_anointing_wave(mut s)
+            let ev_wv = cast_anointing_wave(mut s)
+            if (ev_wv & EVENT_SPECIAL) != 0 {
+                return events | ev_wv
+            }
+            return events | start_quick_attack(mut s, spec) | EVENT_SPECIAL_FAIL
         }
         return events | start_quick_attack(mut s, spec)
     }
 
-    if atk_pressed {
+    if atk_pressed || atk_held {
+        if atk_released {
+            return events | start_quick_attack(mut s, spec)
+        }
         s.player.attack_state = ATK_CHARGE
         s.player.charge_time = 0.0
         s.player.charge_notified = 0
@@ -263,8 +300,11 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
     let move_right = (input_flags & INPUT_RIGHT) != 0
     let jump_held = (input_flags & INPUT_JUMP_HELD) != 0
     let jump_pressed = (input_flags & INPUT_JUMP_PRESSED) != 0
+    let is_praying = s.player.attack_state == ATK_PRAYING
 
-    if s.player.knockback_timer <= 0.0 {
+    if is_praying {
+        s.player.vx = 0.0
+    } else if s.player.knockback_timer <= 0.0 {
         if s.player.mounted == 1 && s.stage_id == STAGE_SANDBOX {
             let dir: f32 = if move_left && !move_right {
                 -1.0
@@ -319,13 +359,13 @@ pub fn update_player(mut s: GameState, dt: f32, input_flags: u32) -> u32 {
         s.player.coyote_timer = std.f32.max(0.0, s.player.coyote_timer - dt)
     }
 
-    if jump_pressed {
+    if !is_praying && jump_pressed {
         s.player.jump_buffer = JUMP_BUFFER
     } else if s.player.jump_buffer > 0.0 {
         s.player.jump_buffer = std.f32.max(0.0, s.player.jump_buffer - dt)
     }
 
-    if s.player.jump_buffer > 0.0 && s.player.coyote_timer > 0.0 {
+    if !is_praying && s.player.jump_buffer > 0.0 && s.player.coyote_timer > 0.0 {
         s.player.vy = if s.player.mounted == 1 { CAMEL_JUMP_VY } else { JUMP_VY }
         s.player.on_ground = 0
         s.player.coyote_timer = 0.0

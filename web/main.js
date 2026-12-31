@@ -11,8 +11,8 @@
     CampaignFlow,
   } = window.CaminhoDeserto;
 
-  const EXPECTED_STATE_SIZE = 4448;
-  const WASM_URL = 'game.wasm?v=0.4.2-4448';
+  const EXPECTED_STATE_SIZE = 4512;
+  const WASM_URL = 'game.wasm?v=0.7.0-4512';
 
   const PHASE_READY = 0;
   const PHASE_PLAYING = 1;
@@ -35,6 +35,8 @@
   const INPUT_ATTACK_RELEASED = 64;
   const INPUT_SWITCH_WEAPON = 128;
   const INPUT_INTERACT = 256;
+  const INPUT_SPECIAL = 512;
+  const INPUT_PRAY = 1024;
 
   const EVENT_JUMP = 1;
   const EVENT_LAND = 2;
@@ -65,6 +67,8 @@
   const EVENT_SPEAR_EMBED = 67108864;
   const EVENT_BOSS_KNEEL = 134217728;
   const EVENT_SWORD_UNLOCK = 268435456;
+  const EVENT_ALTAR_IGNITE_PILLAR = 536870912;
+  const EVENT_SPECIAL_FAIL = 1073741824;
 
   const AI_STAGGER = 4;
   const AI_BOSS_KNEEL = 8;
@@ -179,10 +183,20 @@
     spearPlatTimer: 0,
     creekX: 0,
     bossPhase: 0,
+    prayTimer: 0,
+    prayAltarIdx: -1,
+    nearAltarIdx: -1,
+    firePillarTimer: 0,
+    firePillarX: 0,
+    embeddedSpear: { active: 0, x: 0, y: 0, dir: -1, timer: 0 },
+    goliathForeheadOpen: 0,
+    goliathIsStunned: 0,
+    lastDamage: { value: 0, x: 0, y: 0, flags: 0 },
     player: {
       x: 120, y: 440, vx: 0, vy: 0, facing: 1, onGround: 1,
       hp: 100, maxHp: 100, armor: 60, maxArmor: 60, stamina: 100, maxStamina: 100,
-      invulnTimer: 0, hitFlash: 0, weaponKind: 0, attackState: 0, attackTimer: 0,
+      invulnTimer: 0, hitFlash: 0, weaponKind: 0, equipped_weapon: 'STAFF',
+      attackState: 0, attackTimer: 0,
       chargeTime: 0, squashX: 1, squashY: 1, runCycle: 0,
       mounted: 0, gallopCycle: 0, mountAnim: 0,
       smoothStones: 0, swordUnlocked: 0, creekCollected: 0,
@@ -205,6 +219,8 @@
   let attackReleasedQueued = false;
   let switchWeaponQueued = false;
   let interactQueued = false;
+  let specialQueued = false;
+  let prayQueued = false;
   let pointerAttacking = false;
 
   let wasmExports = null;
@@ -240,6 +256,7 @@
   }
 
   function clearInputs() {
+    const wasAtk = keysHeld.attack || touchHeld.attack || pointerAttacking;
     keysHeld.left = false;
     keysHeld.right = false;
     keysHeld.jump = false;
@@ -250,9 +267,11 @@
     touchHeld.attack = false;
     jumpPressedQueued = false;
     attackPressedQueued = false;
-    attackReleasedQueued = false;
+    attackReleasedQueued = wasAtk;
     switchWeaponQueued = false;
     interactQueued = false;
+    specialQueued = false;
+    prayQueued = false;
     pointerAttacking = false;
     [dom.touchLeft, dom.touchRight, dom.touchJump, dom.touchAttack, dom.touchSpecial].forEach((el) => {
       if (el) el.classList.remove('is-pressed');
@@ -270,11 +289,15 @@
     if (attackReleasedQueued) mask |= INPUT_ATTACK_RELEASED;
     if (switchWeaponQueued) mask |= INPUT_SWITCH_WEAPON;
     if (interactQueued) mask |= INPUT_INTERACT;
+    if (specialQueued) mask |= INPUT_SPECIAL;
+    if (prayQueued) mask |= INPUT_PRAY;
     jumpPressedQueued = false;
     attackPressedQueued = false;
     attackReleasedQueued = false;
     switchWeaponQueued = false;
     interactQueued = false;
+    specialQueued = false;
+    prayQueued = false;
     return mask;
   }
 
@@ -378,6 +401,7 @@
     p.invulnTimer = dv.getFloat32(168, true);
     p.hitFlash = dv.getFloat32(172, true);
     p.weaponKind = dv.getUint32(176, true);
+    p.equipped_weapon = p.weaponKind === WEAPON_SLING ? 'SLING' : p.weaponKind === WEAPON_SWORD ? 'SWORD' : 'STAFF';
     p.attackState = dv.getUint32(180, true);
     p.attackTimer = dv.getFloat32(184, true);
     p.chargeTime = dv.getFloat32(188, true);
@@ -456,6 +480,23 @@
       wv.vy = dv.getFloat32(o + 20, true);
       wv.radius = dv.getFloat32(o + 24, true);
     }
+
+    snapshot.prayTimer = dv.getFloat32(4448, true);
+    snapshot.prayAltarIdx = dv.getInt32(4452, true);
+    snapshot.nearAltarIdx = dv.getInt32(4456, true);
+    snapshot.firePillarTimer = dv.getFloat32(4460, true);
+    snapshot.firePillarX = dv.getFloat32(4464, true);
+    snapshot.embeddedSpear.active = dv.getUint32(4468, true);
+    snapshot.embeddedSpear.x = dv.getFloat32(4472, true);
+    snapshot.embeddedSpear.y = dv.getFloat32(4476, true);
+    snapshot.embeddedSpear.dir = dv.getInt32(4480, true);
+    snapshot.embeddedSpear.timer = dv.getFloat32(4484, true);
+    snapshot.goliathForeheadOpen = dv.getUint32(4488, true);
+    snapshot.goliathIsStunned = dv.getUint32(4492, true);
+    snapshot.lastDamage.value = dv.getInt32(4496, true);
+    snapshot.lastDamage.x = dv.getFloat32(4500, true);
+    snapshot.lastDamage.y = dv.getFloat32(4504, true);
+    snapshot.lastDamage.flags = dv.getUint32(4508, true);
   }
 
   function handleEvents(ev) {
@@ -469,6 +510,7 @@
     if (ev & EVENT_SLING) audio.playSling();
     if (ev & EVENT_CHARGE_READY) audio.playChargeReady();
     if (ev & EVENT_SPECIAL) { audio.playSpecial(); renderer?.triggerShake(4, 0.14); }
+    if (ev & EVENT_SPECIAL_FAIL) { audio.playBlocked(); showCustomToast('Stamina/Unção insuficiente', 1.5); }
     if (ev & EVENT_ANOINTED_STONE) { audio.playAnointedStone(); renderer?.triggerShake(3.5, 0.12); }
     if (ev & EVENT_HIT_ENEMY) { audio.playHitEnemy(); renderer?.spawnSparks(p.x + p.facing * 42, p.y - 28, '#ffe082'); }
     if (ev & EVENT_ENEMY_KO) { audio.playEnemyKo(); renderer?.triggerShake(5, 0.16); }
@@ -482,7 +524,16 @@
       renderer?.spawnSmoothStoneBurst(p.x, p.y - 28);
       showCustomToast(`Pedra Lisa (${p.smoothStones}/5)`, 1.9);
     }
-    if (ev & EVENT_ALTAR) { audio.playAltar(); renderer?.spawnAltarBurst(p.x, p.y); showCustomToast('Altar Ativado', 2.4); }
+    if (ev & EVENT_ALTAR_IGNITE_PILLAR) {
+      audio.playAltar();
+      renderer?.triggerShake(8, 0.35);
+      renderer?.spawnAltarBurst(snapshot.firePillarX || p.x, 440);
+      showCustomToast('Fogo do Céu · Altar Aceso!', 2.6);
+    } else if (ev & EVENT_ALTAR) {
+      audio.playAltar();
+      renderer?.spawnAltarBurst(p.x, p.y);
+      showCustomToast('Altar Ativado', 2.4);
+    }
     if (ev & EVENT_OASIS_DRINK) { audio.playOasisDrink(); renderer?.spawnWaterBurst(p.x, p.y - 20); showCustomToast('Águas de Repouso', 2.2); }
     if (ev & EVENT_MOUNT_CAMEL) audio.playMountCamel();
     if (ev & EVENT_RESPAWN) audio.playRespawn();
@@ -529,11 +580,12 @@
     const eStr = `${snapshot.defeatedCount} / ${snapshot.totalEnemies}`;
     const wName = p.weaponKind === WEAPON_SLING ? 'Funda' : (p.weaponKind === WEAPON_SWORD ? 'Espada' : 'Cajado');
     const nearCamel = snapshot.stageId === STAGE_BETHLEHEM && snapshot.camelX > 0 && Math.abs(p.x - snapshot.camelX) < 120;
+    const nearAltar = snapshot.nearAltarIdx >= 0;
     const showStones = snapshot.stageId === STAGE_VALLEY;
     const showAct = snapshot.stageId === STAGE_CAMEL && flow.mode === 'playing';
     const actText = CAMEL_ACT_LABELS[snapshot.camelAct || 1] || CAMEL_ACT_LABELS[1];
 
-    const key = `${hpPct}|${armPct}|${stamPct}|${tStr}|${eStr}|${wName}|${p.smoothStones}|${showStones}|${showAct}|${actText}|${nearCamel}|${snapshot.bossActive}|${snapshot.bossPhase}`;
+    const key = `${hpPct}|${armPct}|${stamPct}|${tStr}|${eStr}|${wName}|${p.smoothStones}|${showStones}|${showAct}|${actText}|${nearCamel}|${nearAltar}|${snapshot.bossActive}|${snapshot.bossPhase}`;
     if (key === lastHudKey) return;
     lastHudKey = key;
 
@@ -557,7 +609,8 @@
       dom.camelActBadge.textContent = actText;
     }
     if (dom.touchInteract) {
-      dom.touchInteract.hidden = !(nearCamel && flow.mode === 'playing' && !flow.isPaused);
+      dom.touchInteract.hidden = !((nearCamel || nearAltar) && flow.mode === 'playing' && !flow.isPaused);
+      dom.touchInteract.textContent = nearAltar ? 'Orar' : 'Montar';
     }
 
     // Boss HUD
@@ -886,7 +939,9 @@
       dom.btnFullscreen.setAttribute('aria-pressed', String(fs));
       renderer?.resize();
     });
+    window.addEventListener('blur', clearInputs);
     document.addEventListener('visibilitychange', () => {
+      if (document.hidden) clearInputs();
       audio.setPaused(document.hidden || flow.isPaused);
       if (!document.hidden && !flow.isPaused) resumeLoop();
     });
@@ -979,13 +1034,13 @@
     bindTouchButton(dom.touchAttack, () => { touchHeld.attack = true; attackPressedQueued = true; }, () => { touchHeld.attack = false; attackReleasedQueued = true; });
     bindTouchButton(dom.touchWeapon, () => { switchWeaponQueued = true; }, () => {});
     bindTouchButton(dom.touchSpecial, () => {
-      if (flow.mode !== 'playing' || flow.isPaused || !wasmExports?.game_cast_special) return;
-      const ev = wasmExports.game_cast_special(statePtr);
-      readSnapshot();
-      handleEvents(ev);
-      if (!(ev & EVENT_SPECIAL)) showCustomToast('Stamina insuficiente', 1.4);
+      if (flow.mode !== 'playing' || flow.isPaused) return;
+      specialQueued = true;
     }, () => {});
-    bindTouchButton(dom.touchInteract, () => { interactQueued = true; }, () => {});
+    bindTouchButton(dom.touchInteract, () => {
+      if (snapshot.nearAltarIdx >= 0) prayQueued = true;
+      else interactQueued = true;
+    }, () => {});
 
     const pauseButtons = [dom.btnPauseResume, dom.btnPauseRestart, dom.btnPauseMenu];
 
@@ -1038,6 +1093,8 @@
         if (!keysHeld.attack) attackPressedQueued = true;
         keysHeld.attack = true;
       }
+      if (ev.code === 'KeyC' && !ev.repeat) specialQueued = true;
+      if (ev.code === 'KeyF' && !ev.repeat) prayQueued = true;
       if (ev.code === 'KeyQ' && !ev.repeat) switchWeaponQueued = true;
       if (ev.code === 'Digit1' && !ev.repeat && snapshot.player.weaponKind === WEAPON_SLING) switchWeaponQueued = true;
       if (ev.code === 'Digit2' && !ev.repeat && snapshot.player.weaponKind !== WEAPON_SLING) switchWeaponQueued = true;

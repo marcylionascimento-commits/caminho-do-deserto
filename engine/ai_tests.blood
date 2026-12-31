@@ -154,7 +154,7 @@ test "sandbox stage supports toggle_mount, spawn_enemy (bear/lion/goliath), and 
     assert s.stage_id == STAGE_SANDBOX
     assert active_level_width(s) == 2400.0
     assert s.altar_count == 2
-    assert s.altars[0].activated == 1
+    assert s.altars[0].activated == 0
     assert s.altars[1].activated == 0
     assert s.player.mounted == 0
 

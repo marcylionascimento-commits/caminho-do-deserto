@@ -130,6 +130,15 @@ html, body {
 .hd-fill--water { background: var(--hd-water); }
 .hd-fill--anoint { background: var(--hd-anoint); }
 
+.hd-track.is-insufficient {
+  border-color: var(--hd-hp);
+  box-shadow: 0 0 10px var(--hd-hp);
+}
+
+.hd-fill--anoint.is-insufficient {
+  background: var(--hd-hp);
+}
+
 /* Compact mobile top-right bar (hidden on desktop) */
 .hd-mobile-bar {
   display: none;
@@ -286,11 +295,11 @@ html, body {
 
 .hd-touch-actions {
   display: grid;
-  grid-template-columns: auto auto;
+  grid-template-columns: auto auto auto;
   grid-template-rows: auto auto;
   align-items: end;
   justify-items: center;
-  column-gap: 0.78rem;
+  column-gap: 0.62rem;
   row-gap: 0.55rem;
   pointer-events: none;
 }
@@ -318,6 +327,10 @@ html, body {
   transition-duration: 90ms;
 }
 
+.hd-touch-btn[hidden] {
+  display: none;
+}
+
 .hd-touch-btn.is-pressed,
 .hd-touch-btn.is-active {
   background: var(--hd-touch-bg-pressed);
@@ -331,8 +344,15 @@ html, body {
   height: 34px;
 }
 
-.hd-touch-special {
+.hd-touch-weapon {
   grid-column: 1;
+  grid-row: 1;
+  width: 58px;
+  height: 58px;
+}
+
+.hd-touch-special {
+  grid-column: 2;
   grid-row: 1;
   width: 60px;
   height: 60px;
@@ -342,14 +362,24 @@ html, body {
 }
 
 .hd-touch-mount {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1;
   width: 60px;
   height: 60px;
 }
 
-.hd-touch-attack {
+.hd-touch-pray {
   grid-column: 1;
+  grid-row: 2;
+  width: 64px;
+  height: 64px;
+  background: var(--hd-touch-special-bg);
+  border-color: var(--hd-border-bright);
+  color: var(--hd-accent-glow);
+}
+
+.hd-touch-attack {
+  grid-column: 2;
   grid-row: 2;
   width: 76px;
   height: 76px;
@@ -361,7 +391,7 @@ html, body {
 }
 
 .hd-touch-jump {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 2;
   width: 82px;
   height: 82px;

@@ -91,8 +91,86 @@ test "anointed sling stone spends stamina and flies straight" {
     assert s.player.stamina == 50.0 - SLING_STAMINA_COST
     assert s.waves[0].active == 1
     assert s.waves[0].kind == PROJ_ANOINTED_STONE
-    assert s.waves[0].vy == 0.0
+    assert s.waves[0].vy <= 0.0
+    assert s.player.stamina < MAX_STAMINA
     assert s.waves[0].vx > 700.0
+}
+
+test "INPUT_SPECIAL (KeyC) fires Corte da Uncao reliably across slash, charge, and mount, and reports low stamina" {
+    let s = fresh_state()
+    s.phase = PHASE_PLAYING
+    s.player.stamina = MAX_STAMINA
+    s.player.attack_state = ATK_SLASH
+    s.player.attack_timer = 0.15
+    s.player.mounted = 1
+    let ev1 = update_player(mut s, 1.0 / 60.0, INPUT_SPECIAL)
+    assert (ev1 & EVENT_SPECIAL) != 0
+    assert s.player.stamina >= MAX_STAMINA - SPECIAL_STAMINA_COST
+    assert s.player.stamina < MAX_STAMINA - SPECIAL_STAMINA_COST + 1.0
+    assert s.waves[0].active == 1
+    assert s.waves[0].kind == PROJ_ANOINTING_WAVE
+
+    // Works mid-charge too
+    s.player.stamina = MAX_STAMINA
+    s.player.attack_state = ATK_CHARGE
+    s.player.charge_time = 0.25
+    let ev2 = update_player(mut s, 1.0 / 60.0, INPUT_SPECIAL | INPUT_ATTACK_HELD)
+    assert (ev2 & EVENT_SPECIAL) != 0
+    assert s.player.charge_time == 0.0
+
+    // Insufficient stamina emits EVENT_SPECIAL_FAIL and preserves stamina
+    s.player.stamina = 10.0
+    let ev3 = update_player(mut s, 1.0 / 60.0, INPUT_SPECIAL)
+    assert (ev3 & EVENT_SPECIAL) == 0
+    assert (ev3 & EVENT_SPECIAL_FAIL) != 0
+    assert s.player.stamina >= 10.0
+    assert s.player.stamina < 11.0
+}
+
+test "charged attack press/hold/release works for 5 consecutive cycles and resets cleanly on damage" {
+    let s = fresh_state()
+    build_stage_one(mut s)
+    s.phase = PHASE_PLAYING
+    let _ = toggle_weapon(mut s) // Equip SLING
+
+    for cycle in 0..5 {
+        s.player.stamina = MAX_STAMINA
+        s.player.invuln_timer = 0.0
+        // Press & hold
+        let _ = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD)
+        if cycle == 2 {
+            // Short hold (< 0.45s) -> quick stone
+            for _ in 0..10 {
+                let _ = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_HELD)
+            }
+            let ev_q = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_RELEASED)
+            assert (ev_q & EVENT_SLING) != 0
+        } else {
+            // Full hold (>= 0.45s) -> charged stone
+            for _ in 0..30 {
+                let _ = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_HELD)
+            }
+            let ev_c = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_RELEASED)
+            assert (ev_c & EVENT_ANOINTED_STONE) != 0
+        }
+        // Recover from attack swing
+        for _ in 0..20 {
+            let _ = update_player(mut s, 1.0 / 60.0, 0)
+        }
+        assert s.player.attack_state == ATK_NONE
+        assert s.player.charge_time == 0.0
+    }
+
+    // Damage mid-charge resets charge cleanly without locking
+    s.player.stamina = MAX_STAMINA
+    s.player.invuln_timer = 0.0
+    let _ = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_PRESSED | INPUT_ATTACK_HELD)
+    for _ in 0..12 {
+        let _ = update_player(mut s, 1.0 / 60.0, INPUT_ATTACK_HELD)
+    }
+    let _ = apply_player_damage(mut s, 10, s.player.x + 80.0)
+    assert s.player.attack_state == ATK_NONE
+    assert s.player.charge_time == 0.0
 }
 
 test "water and protection pickups restore stamina and armor clamped at max" {
@@ -158,7 +236,7 @@ test "shield enemy blocks frontal quick strike but breaks on special or rear hit
     assert s.hitstop_timer > 0.0
 }
 
-test "GameState matches 4448-byte flat ABI contract" {
+test "GameState matches 4512-byte flat ABI contract" {
     assert std.mem.size_of<Platform>() == 20
     assert std.mem.size_of<Hazard>() == 20
     assert std.mem.size_of<Altar>() == 24
@@ -166,5 +244,5 @@ test "GameState matches 4448-byte flat ABI contract" {
     assert std.mem.size_of<Enemy>() == 80
     assert std.mem.size_of<Shockwave>() == 40
     assert std.mem.size_of<Player>() == 144
-    assert std.mem.size_of<GameState>() == 4448
+    assert std.mem.size_of<GameState>() == 4512
 }

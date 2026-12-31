@@ -1,6 +1,6 @@
 namespace deserto
 
-test "goliath bronze armor blocks chest hits while forehead hits pierce and stun" {
+test "goliath strict immunity: only charged sling stone on exposed forehead triggers STUNNED" {
     let s = fresh_state()
     build_stage_valley(mut s)
     s.phase = PHASE_PLAYING
@@ -9,23 +9,115 @@ test "goliath bronze armor blocks chest hits while forehead hits pierce and stun
     assert s.enemies[bi].hp == GOLIATH_HP
     assert goliath_phase_for_hp(s.enemies[bi].hp) == 1
 
-    // Frontal quick hit on chest/bronze armor -> blocked
-    let ev_block = damage_enemy(mut s, bi, STAFF_QUICK_DAMAGE, 1, 0)
-    assert (ev_block & EVENT_BLOCKED) != 0
+    // Normal staff/sword hit while not stunned -> 0 dmg (BLOCKED)
+    let ev_norm = damage_enemy(mut s, bi, STAFF_QUICK_DAMAGE, 1, 0)
+    assert (ev_norm & EVENT_BLOCKED) != 0
+    assert s.enemies[bi].hp == GOLIATH_HP
+    assert s.last_damage_value == 0
+
+    // Corte da Uncao wave while not stunned -> 0 dmg (BLOCKED)
+    let ev_wave = damage_enemy(mut s, bi, SPECIAL_DAMAGE, 1, 1)
+    assert (ev_wave & EVENT_BLOCKED) != 0
     assert s.enemies[bi].hp == GOLIATH_HP
 
     // Forehead hit helper distinguishes brow vs chest
     assert goliath_is_forehead_hit(GROUND_Y, GROUND_Y - GOLIATH_H + 20.0)
     assert !goliath_is_forehead_hit(GROUND_Y, GROUND_Y - 36.0)
 
-    // Forehead Smooth Stone hit stuns Goliath and deals bonus critical damage
+    // Quick stone on exposed forehead does NOT stun
+    s.enemies[bi].ai_state = AI_SHIELD_RECOVERY
+    let ev_quick = damage_enemy(mut s, bi, STAFF_QUICK_DAMAGE, 1, 0 | 4)
+    assert (ev_quick & EVENT_BLOCKED) != 0
+    assert s.enemies[bi].ai_state == AI_SHIELD_RECOVERY
+    assert s.enemies[bi].hp == GOLIATH_HP
+
+    // Charged stone on chest (no forehead flag) does NOT stun
+    let ev_chest = damage_enemy(mut s, bi, SMOOTH_STONE_DAMAGE, 1, 2)
+    assert (ev_chest & EVENT_BLOCKED) != 0
+    assert s.enemies[bi].ai_state == AI_SHIELD_RECOVERY
+
+    // Charged stone on forehead while unexposed (AI_PATROL) does NOT stun
+    s.enemies[bi].ai_state = AI_PATROL
+    let ev_closed = damage_enemy(mut s, bi, SMOOTH_STONE_DAMAGE, 1, 2 | 4)
+    assert (ev_closed & EVENT_BLOCKED) != 0
+    assert s.enemies[bi].ai_state == AI_PATROL
+
+    // Charged stone on exposed forehead (AI_SHIELD_RECOVERY / AI_SPEAR_TELEGRAPH / AI_PROVOKE) triggers STUNNED!
+    s.enemies[bi].ai_state = AI_SHIELD_RECOVERY
     let ev_fh = damage_enemy(mut s, bi, SMOOTH_STONE_DAMAGE, 1, 2 | 4)
     assert (ev_fh & EVENT_BOSS_STUN) != 0
     assert s.enemies[bi].ai_state == AI_STAGGER
-    assert s.enemies[bi].hp < GOLIATH_HP - SMOOTH_STONE_DAMAGE
+    assert s.goliath_is_stunned == 1
+    assert s.enemies[bi].hp == GOLIATH_HP - SMOOTH_STONE_DAMAGE
+
+    // During STUNNED, normal attacks and Corte da Uncao deal real HP damage
+    let hp_before = s.enemies[bi].hp
+    let ev_hit_stun = damage_enemy(mut s, bi, STAFF_QUICK_DAMAGE, 1, 0)
+    assert (ev_hit_stun & EVENT_HIT_ENEMY) != 0
+    assert s.enemies[bi].hp < hp_before
+
+    // After stun expires, immunity returns
+    s.boss_active = 1
+    let _ = update_goliath(mut s, bi, GOLIATH_STUN_SECONDS + 0.1)
+    assert s.goliath_is_stunned == 0
+    let hp_after_stun = s.enemies[bi].hp
+    let ev_imm = damage_enemy(mut s, bi, STAFF_QUICK_DAMAGE, 1, 0)
+    assert (ev_imm & EVENT_BLOCKED) != 0
+    assert s.enemies[bi].hp == hp_after_stun
 }
 
-test "goliath transitions through phases 1 -> 2 -> 3 with spear platform and falling rocks" {
+test "goliath attack cycle runs SPEAR_DASH, SHIELD_CHARGE -> recovery, and SPEAR_THROW with persistent embedded spear" {
+    let s = fresh_state()
+    build_stage_valley(mut s)
+    s.phase = PHASE_PLAYING
+    s.boss_active = 1
+    s.boss_phase = 1
+    let bi = s.boss_index.to_u64()
+    s.enemies[bi].ai_state = AI_PATROL
+    s.enemies[bi].drop_dir = 0
+    s.player.x = s.enemies[bi].x - 200.0
+    s.player.y = GROUND_Y
+
+    // Cycle 0 -> SPEAR_DASH
+    let _ = update_goliath(mut s, bi, 0.016)
+    assert s.enemies[bi].ai_state == AI_SPEAR_DASH_TELEGRAPH
+    let _ = update_goliath(mut s, bi, 0.60)
+    assert s.enemies[bi].ai_state == AI_SPEAR_DASH
+    let _ = update_goliath(mut s, bi, 0.45)
+    assert s.enemies[bi].ai_state == AI_COOLDOWN
+
+    // Cycle 1 -> SHIELD_CHARGE -> AI_SHIELD_RECOVERY (forehead exposed!)
+    s.enemies[bi].ai_state = AI_PATROL
+    let _ = update_goliath(mut s, bi, 0.016)
+    assert s.enemies[bi].ai_state == AI_SHIELD_CHARGE_TELEGRAPH
+    let _ = update_goliath(mut s, bi, 0.55)
+    assert s.enemies[bi].ai_state == AI_SHIELD_CHARGE
+    let _ = update_goliath(mut s, bi, 0.60)
+    assert s.enemies[bi].ai_state == AI_SHIELD_RECOVERY
+    assert s.goliath_forehead_open == 1
+
+    // Cycle 2 -> SPEAR_THROW (forehead exposed!) -> throws persistent embedded spear
+    s.enemies[bi].ai_state = AI_PATROL
+    let _ = update_goliath(mut s, bi, 0.016)
+    assert s.enemies[bi].ai_state == AI_SPEAR_TELEGRAPH
+    assert s.goliath_forehead_open == 1
+
+    // Embedding Goliath's thrown spear activates persistent ground spear + platform
+    let ev_emb = embed_goliath_spear(mut s, 8420.0, -1)
+    assert (ev_emb & EVENT_SPEAR_EMBED) != 0
+    assert s.embedded_spear_active == 1
+    assert s.embedded_spear_y == GROUND_Y
+    assert s.embedded_spear_dir == -1
+    assert s.embedded_spear_timer > 0.0
+    let pi = s.spear_plat_idx.to_u64()
+    assert s.platforms[pi].kind == PLAT_SPEAR
+    assert s.platforms[pi].w > 50.0
+    update_spear_platform(mut s, SPEAR_PLATFORM_SECONDS + 0.1)
+    assert s.embedded_spear_active == 0
+    assert s.platforms[pi].w == 0.0
+}
+
+test "goliath transitions through phases 1 -> 2 -> 3 with rockfall while stunned" {
     let s = fresh_state()
     build_stage_valley(mut s)
     s.phase = PHASE_PLAYING
@@ -33,25 +125,18 @@ test "goliath transitions through phases 1 -> 2 -> 3 with spear platform and fal
     s.boss_phase = 1
     let bi = s.boss_index.to_u64()
 
+    // Stun Goliath so hits deal HP damage
+    s.enemies[bi].ai_state = AI_STAGGER
+    s.enemies[bi].state_timer = 10.0
+
     // Drop HP into Phase 2 (<= 234)
-    let ev_p2 = damage_enemy(mut s, bi, 130, 1, 2)
+    let ev_p2 = damage_enemy(mut s, bi, 110, 1, 0)
     assert (ev_p2 & EVENT_BOSS_PHASE) != 0
     assert s.enemies[bi].boss_phase == 2
     assert s.boss_phase == 2
 
-    // Embedding Goliath's thrown spear activates temporary platform (kind == PLAT_SPEAR)
-    let ev_emb = embed_goliath_spear(mut s, 8420.0)
-    assert (ev_emb & EVENT_SPEAR_EMBED) != 0
-    let pi = s.spear_plat_idx.to_u64()
-    assert s.platforms[pi].kind == PLAT_SPEAR
-    assert s.platforms[pi].w > 50.0
-    // Platform expires cleanly after timer
-    update_spear_platform(mut s, SPEAR_PLATFORM_SECONDS + 0.1)
-    assert s.platforms[pi].w == 0.0
-
     // Drop HP into Phase 3 (<= 108)
-    s.enemies[bi].ai_state = AI_PATROL
-    let ev_p3 = damage_enemy(mut s, bi, 130, 1, 2)
+    let ev_p3 = damage_enemy(mut s, bi, 110, 1, 0)
     assert (ev_p3 & EVENT_BOSS_PHASE) != 0
     assert s.enemies[bi].boss_phase == 3
     assert s.boss_phase == 3
@@ -76,9 +161,10 @@ test "goliath kneels at 1 HP before cinematic finishing blow unlocks the sword" 
     s.phase = PHASE_PLAYING
     let bi = s.boss_index.to_u64()
     s.enemies[bi].hp = 40
+    s.enemies[bi].ai_state = AI_PROVOKE
     s.player.sword_unlocked = 0
 
-    // Lethal sling/stone hit puts Goliath into AI_BOSS_KNEEL at 1 HP
+    // Lethal charged forehead hit puts Goliath into AI_BOSS_KNEEL at 1 HP
     let ev_kneel = damage_enemy(mut s, bi, 80, 1, 2 | 4)
     assert (ev_kneel & EVENT_BOSS_KNEEL) != 0
     assert s.enemies[bi].active == 1
