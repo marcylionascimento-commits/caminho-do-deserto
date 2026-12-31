@@ -89,8 +89,8 @@ export class WaterReflectionSystem {
     this._prevVis = [];
 
     this.reflectRT = new THREE.WebGLRenderTarget(
-      Math.max(192, Math.floor(width * 0.4)),
-      Math.max(108, Math.floor(height * 0.4)),
+      Math.max(192, Math.floor(width * 0.35)),
+      Math.max(108, Math.floor(height * 0.35)),
       {
         minFilter: THREE.LinearFilter,
         magFilter: THREE.LinearFilter,
@@ -132,8 +132,8 @@ export class WaterReflectionSystem {
 
   resize(width, height) {
     this.reflectRT.setSize(
-      Math.max(192, Math.floor(width * 0.4)),
-      Math.max(108, Math.floor(height * 0.4))
+      Math.max(192, Math.floor(width * 0.35)),
+      Math.max(108, Math.floor(height * 0.35))
     );
     this._forceCapture = true;
   }
