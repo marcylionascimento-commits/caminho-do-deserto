@@ -262,8 +262,7 @@ export class KingdomScene25D {
     this.renderer.setSize(this.width, this.height, false);
     this.renderer.shadowMap.enabled = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMapping = THREE.NoToneMapping;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#231320');
@@ -277,7 +276,12 @@ export class KingdomScene25D {
     this.lighting = new LightingAndBloom(this.renderer, this.scene, this.camera);
     this.water = new WaterReflectionSystem(this.renderer, this.scene, this.camera, this.width, this.height);
 
-    this.foregroundReeds = [];
+    this.reedInstanced = null;
+    this.reedCount = 18;
+    this.tallGrassInstanced = null;
+    this.reflectionHidden = [];
+    this._propCache = new Map();
+    this._instDummy = new THREE.Object3D();
     this.levelMeshes = [];
     this.altarSprites = [];
     this.pickupSprites = [];
@@ -386,14 +390,20 @@ export class KingdomScene25D {
       alphaTest: 0.45,
       depthWrite: false,
     });
-    for (let i = 0; i < 18; i += 1) {
+    const reedGeo = new THREE.PlaneGeometry(2.05, 1.0);
+    this.reedInstanced = new THREE.InstancedMesh(reedGeo, reedMat, this.reedCount);
+    this.reedInstanced.renderOrder = 30;
+    this.reedInstanced.frustumCulled = false;
+    for (let i = 0; i < this.reedCount; i += 1) {
       const h = 1.65 + (i % 3) * 0.46;
-      const rm = new THREE.Mesh(new THREE.PlaneGeometry(2.05, h), reedMat);
-      rm.position.set(i * 3.1 - 3, -2.55 + h * 0.35, 3.1 + (i % 2) * 0.25);
-      rm.renderOrder = 30;
-      this.scene.add(rm);
-      this.foregroundReeds.push(rm);
+      this._instDummy.position.set(i * 3.1 - 3, -2.55 + h * 0.35, 3.1 + (i % 2) * 0.25);
+      this._instDummy.scale.set(1, h, 1);
+      this._instDummy.updateMatrix();
+      this.reedInstanced.setMatrixAt(i, this._instDummy.matrix);
     }
+    this.reedInstanced.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.reedInstanced);
+    this.reflectionHidden = [this.reedInstanced];
   }
 
   _buildPlayer() {
@@ -403,10 +413,8 @@ export class KingdomScene25D {
         ? this.kingdom.cloneSheet('david_sling')
         : this.davidFootSheet;
       this.davidDonkeySheet = this.kingdom.cloneSheet('david_donkey');
-      this.playerMat = new THREE.MeshStandardMaterial({
+      this.playerMat = new THREE.MeshLambertMaterial({
         map: this.davidFootSheet.tex,
-        roughness: 0.86,
-        metalness: 0.06,
         emissive: new THREE.Color('#3a222b'),
         emissiveIntensity: 0.36,
         alphaTest: 0.5,
@@ -537,21 +545,18 @@ export class KingdomScene25D {
     this.embeddedSpearGroup = new THREE.Group();
     const shaftGeo = new THREE.BoxGeometry(0.08, 2.35, 0.08);
     shaftGeo.translate(0, 1.0, 0);
-    const shaftMat = new THREE.MeshStandardMaterial({
+    const shaftMat = new THREE.MeshLambertMaterial({
       color: '#8f6234',
       emissive: new THREE.Color('#301c0e'),
       emissiveIntensity: 0.35,
-      roughness: 0.75,
     });
     const shaft = new THREE.Mesh(shaftGeo, shaftMat);
     const tipGeo = new THREE.ConeGeometry(0.14, 0.42, 4);
     tipGeo.rotateX(Math.PI);
-    const tipMat = new THREE.MeshStandardMaterial({
+    const tipMat = new THREE.MeshLambertMaterial({
       color: '#d9b566',
       emissive: new THREE.Color('#705018'),
       emissiveIntensity: 0.45,
-      metalness: 0.8,
-      roughness: 0.25,
     });
     const tip = new THREE.Mesh(tipGeo, tipMat);
     tip.position.y = 0.05;
@@ -622,12 +627,10 @@ export class KingdomScene25D {
 
   _buildSpearPlatform() {
     const geo = new THREE.BoxGeometry(1, 0.24, 0.42);
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshLambertMaterial({
       color: '#c9a056',
       emissive: new THREE.Color('#6b4714'),
       emissiveIntensity: 0.55,
-      roughness: 0.35,
-      metalness: 0.72,
     });
     this.spearPlatMesh = new THREE.Mesh(geo, mat);
     this.spearPlatMesh.visible = false;
@@ -758,14 +761,25 @@ export class KingdomScene25D {
     if (this.stunHaloMesh) this.stunHaloMesh.visible = false;
   }
 
+  _getCachedProp(key, buildFn) {
+    let entry = this._propCache.get(key);
+    if (!entry) {
+      entry = buildFn();
+      this._propCache.set(key, entry);
+    }
+    return entry;
+  }
+
   _clearLevelMeshes() {
     for (const m of this.levelMeshes) {
       this.scene.remove(m);
-      if (m.geometry) m.geometry.dispose();
+      if (m.userData?.disposeGeo && m.geometry) m.geometry.dispose();
     }
     this.levelMeshes.length = 0;
     this.altarSprites.length = 0;
     this.pickupSprites.length = 0;
+    this.tallGrassInstanced = null;
+    this.reflectionHidden = this.reedInstanced ? [this.reedInstanced] : [];
   }
 
   _syncLevelGeometry(snapshot) {
@@ -777,6 +791,8 @@ export class KingdomScene25D {
     if (key === this.builtLevelKey) return;
     this.builtLevelKey = key;
     this._clearLevelMeshes();
+
+    const grassPositions = [];
 
     for (let i = 0; i < platCount; i += 1) {
       const p = snapshot.platforms[i];
@@ -791,27 +807,25 @@ export class KingdomScene25D {
         : this.atlas.env.ground;
 
       if (this.kingdom) {
-        const sideMat = new THREE.MeshStandardMaterial({
-          color: isGround ? '#2b1e15' : '#3a2b1f',
-          roughness: 1.0,
-          metalness: 0.0,
-        });
-        const frontMat = new THREE.MeshStandardMaterial({
+        const sideMat = this._getCachedProp(isGround ? 'side_ground' : 'side_ledge', () =>
+          new THREE.MeshLambertMaterial({ color: isGround ? '#2b1e15' : '#3a2b1f' })
+        );
+        const frontMat = new THREE.MeshLambertMaterial({
           map: mapTex,
-          roughness: 0.92,
-          metalness: 0.02,
           emissive: new THREE.Color('#21151a'),
           emissiveIntensity: 0.24,
           alphaTest: 0.45,
         });
         const geo = new THREE.BoxGeometry(w, h, isGround ? 1.2 : 0.72);
         const mesh = new THREE.Mesh(geo, [sideMat, sideMat, sideMat, sideMat, frontMat, sideMat]);
+        mesh.userData.disposeGeo = true;
         mesh.position.set(top.x, top.y - h * 0.5 + (isGround ? 0.14 : 0.02), 0);
         this.scene.add(mesh);
         this.levelMeshes.push(mesh);
       } else {
-        const mat = new THREE.MeshStandardMaterial({ map: mapTex, roughness: 0.92, metalness: 0.04 });
+        const mat = new THREE.MeshLambertMaterial({ map: mapTex });
         const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, isGround ? 1.2 : 0.72), mat);
+        mesh.userData.disposeGeo = true;
         mesh.position.set(top.x, top.y - h * 0.5, 0);
         this.scene.add(mesh);
         this.levelMeshes.push(mesh);
@@ -821,40 +835,43 @@ export class KingdomScene25D {
         for (let tx = p.x + 95; tx < p.x + p.w - 95; tx += 275) {
           const wp = bloodToWorld(tx, p.y);
           const idx = Math.floor(tx / 275);
-          const tTex = this.kingdom
-            ? (idx % 2 === 0 ? this.kingdom.props.olive_1 : this.kingdom.props.olive_2)
-            : this.atlas.env.oliveTree;
-          const tMat = new THREE.MeshStandardMaterial({
-            map: tTex,
-            roughness: 0.92,
-            metalness: 0.04,
-            emissive: new THREE.Color('#261c22'),
-            emissiveIntensity: 0.28,
-            alphaTest: 0.5,
+          const tKey = idx % 2 === 0 ? 'olive_1' : 'olive_2';
+          const prop = this._getCachedProp(tKey, () => {
+            const tTex = this.kingdom
+              ? (tKey === 'olive_1' ? this.kingdom.props.olive_1 : this.kingdom.props.olive_2)
+              : this.atlas.env.oliveTree;
+            const tw = tKey === 'olive_1' ? 4.4 : 4.8;
+            const th = 4.6;
+            const g = new THREE.PlaneGeometry(tw, th);
+            g.translate(0, th * 0.49, 0);
+            const m = new THREE.MeshLambertMaterial({
+              map: tTex,
+              emissive: new THREE.Color('#261c22'),
+              emissiveIntensity: 0.28,
+              alphaTest: 0.5,
+            });
+            return { geo: g, mat: m };
           });
-          const tw = idx % 2 === 0 ? 4.4 : 4.8;
-          const th = 4.6;
-          const tGeo = new THREE.PlaneGeometry(tw, th);
-          tGeo.translate(0, th * 0.49, 0);
-          const tree = new THREE.Mesh(tGeo, tMat);
+          const tree = new THREE.Mesh(prop.geo, prop.mat);
           tree.position.set(wp.x, wp.y, -1.15 - (idx % 2) * 0.45);
           this.scene.add(tree);
           this.levelMeshes.push(tree);
         }
         if (this.kingdom?.props?.ruin_wall) {
-          for (let rx = p.x + 360; rx < p.x + p.w - 180; rx += 590) {
-            const wp = bloodToWorld(rx, p.y);
-            const rMat = new THREE.MeshStandardMaterial({
+          const ruin = this._getCachedProp('ruin_wall', () => {
+            const g = new THREE.PlaneGeometry(3.2, 3.2);
+            g.translate(0, 1.56, 0);
+            const m = new THREE.MeshLambertMaterial({
               map: this.kingdom.props.ruin_wall,
-              roughness: 0.9,
-              metalness: 0.04,
               emissive: new THREE.Color('#2b1e20'),
               emissiveIntensity: 0.24,
               alphaTest: 0.5,
             });
-            const rGeo = new THREE.PlaneGeometry(3.2, 3.2);
-            rGeo.translate(0, 1.56, 0);
-            const wall = new THREE.Mesh(rGeo, rMat);
+            return { geo: g, mat: m };
+          });
+          for (let rx = p.x + 360; rx < p.x + p.w - 180; rx += 590) {
+            const wp = bloodToWorld(rx, p.y);
+            const wall = new THREE.Mesh(ruin.geo, ruin.mat);
             wall.position.set(wp.x, wp.y, -1.55);
             this.scene.add(wall);
             this.levelMeshes.push(wall);
@@ -862,23 +879,39 @@ export class KingdomScene25D {
         }
         for (let gx = p.x + 35; gx < p.x + p.w - 35; gx += 76) {
           const gp = bloodToWorld(gx, p.y);
-          const gTex = this.kingdom?.props?.tall_grass || this.atlas.env.tallGrass;
-          const gMat = new THREE.MeshStandardMaterial({
-            map: gTex,
-            roughness: 0.92,
-            emissive: new THREE.Color('#221d18'),
-            emissiveIntensity: 0.25,
-            alphaTest: 0.5,
-            side: THREE.DoubleSide,
-          });
-          const gGeo = new THREE.PlaneGeometry(1.1, 0.92);
-          gGeo.translate(0, 0.44, 0);
-          const grass = new THREE.Mesh(gGeo, gMat);
-          grass.position.set(gp.x, gp.y, 0.36);
-          this.scene.add(grass);
-          this.levelMeshes.push(grass);
+          grassPositions.push(gp.x, gp.y);
         }
       }
+    }
+
+    // Collapse all tall grass blades into 1 InstancedMesh (excluded from reflection pass)
+    if (grassPositions.length > 0) {
+      const grassProp = this._getCachedProp('tall_grass', () => {
+        const gTex = this.kingdom?.props?.tall_grass || this.atlas.env.tallGrass;
+        const g = new THREE.PlaneGeometry(1.1, 0.92);
+        g.translate(0, 0.44, 0);
+        const m = new THREE.MeshLambertMaterial({
+          map: gTex,
+          emissive: new THREE.Color('#221d18'),
+          emissiveIntensity: 0.25,
+          alphaTest: 0.5,
+          side: THREE.DoubleSide,
+        });
+        return { geo: g, mat: m };
+      });
+      const count = grassPositions.length / 2;
+      const inst = new THREE.InstancedMesh(grassProp.geo, grassProp.mat, count);
+      for (let i = 0; i < count; i += 1) {
+        this._instDummy.position.set(grassPositions[i * 2], grassPositions[i * 2 + 1], 0.36);
+        this._instDummy.scale.set(1, 1, 1);
+        this._instDummy.updateMatrix();
+        inst.setMatrixAt(i, this._instDummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      this.scene.add(inst);
+      this.levelMeshes.push(inst);
+      this.tallGrassInstanced = inst;
+      this.reflectionHidden.push(inst);
     }
 
     const tentSpots = [{ x: 185, phil: false }];
@@ -890,26 +923,35 @@ export class KingdomScene25D {
     }
     for (const ts of tentSpots) {
       const wp = bloodToWorld(ts.x, GROUND_Y);
-      const tTex = this.kingdom
-        ? (ts.phil ? this.kingdom.props.tent_philistine : this.kingdom.props.tent_israel)
-        : (ts.phil ? this.atlas.env.tentPhilistine : this.atlas.env.tentIsrael);
-      const tMat = new THREE.MeshStandardMaterial({
-        map: tTex,
-        roughness: 0.9,
-        metalness: 0.04,
-        emissive: new THREE.Color('#2a1d21'),
-        emissiveIntensity: 0.26,
-        alphaTest: 0.5,
+      const tKey = ts.phil ? 'tent_philistine' : 'tent_israel';
+      const tent = this._getCachedProp(tKey, () => {
+        const tTex = this.kingdom
+          ? (ts.phil ? this.kingdom.props.tent_philistine : this.kingdom.props.tent_israel)
+          : (ts.phil ? this.atlas.env.tentPhilistine : this.atlas.env.tentIsrael);
+        const g = new THREE.PlaneGeometry(3.8, 3.25);
+        g.translate(0, 1.6, 0);
+        const m = new THREE.MeshLambertMaterial({
+          map: tTex,
+          emissive: new THREE.Color('#2a1d21'),
+          emissiveIntensity: 0.26,
+          alphaTest: 0.5,
+        });
+        return { geo: g, mat: m };
       });
-      const tGeo = new THREE.PlaneGeometry(3.8, 3.25);
-      tGeo.translate(0, 1.6, 0);
-      const mesh = new THREE.Mesh(tGeo, tMat);
+      const mesh = new THREE.Mesh(tent.geo, tent.mat);
       mesh.position.set(wp.x, wp.y, -1.35);
       this.scene.add(mesh);
       this.levelMeshes.push(mesh);
     }
 
     if (snapshot.hazards && hazardCount > 0) {
+      const spMat = this._getCachedProp('hazard_spike_mat', () =>
+        new THREE.MeshLambertMaterial({
+          color: '#5c3c2a',
+          emissive: new THREE.Color('#2b1512'),
+          emissiveIntensity: 0.25,
+        })
+      );
       for (let i = 0; i < hazardCount; i += 1) {
         const hz = snapshot.hazards[i];
         if (!hz || !hz.active || hz.w <= 0) continue;
@@ -917,14 +959,9 @@ export class KingdomScene25D {
         const hh = Math.max(0.45, hz.h * WORLD_SCALE);
         const wp = bloodToWorld(hz.x + hz.w * 0.5, hz.y + hz.h);
         const spikeCount = Math.max(3, Math.round(hw / 0.28));
-        const spMat = new THREE.MeshStandardMaterial({
-          color: '#5c3c2a',
-          emissive: new THREE.Color('#2b1512'),
-          emissiveIntensity: 0.25,
-          roughness: 0.78,
-        });
         for (let s = 0; s < spikeCount; s += 1) {
           const cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, hh, 4), spMat);
+          cone.userData.disposeGeo = true;
           const ox = -hw * 0.44 + (spikeCount > 1 ? (s / (spikeCount - 1)) * hw * 0.88 : 0);
           cone.position.set(wp.x + ox, wp.y + hh * 0.45, 0.25);
           this.scene.add(cone);
@@ -950,6 +987,7 @@ export class KingdomScene25D {
           depthWrite: false,
         })
       );
+      glow.userData.disposeGeo = true;
       glow.position.set(wp.x, wp.y + 0.08, 0.42);
       this.scene.add(glow);
       this.levelMeshes.push(glow);
@@ -959,9 +997,8 @@ export class KingdomScene25D {
       const wp = bloodToWorld(snapshot.camelX, GROUND_Y);
       const ds = this.kingdom.cloneSheet('david_donkey');
       setSheetFrame(ds.tex, 0, 0, ds.cols, ds.rows);
-      const dMat = new THREE.MeshStandardMaterial({
+      const dMat = new THREE.MeshLambertMaterial({
         map: ds.tex,
-        roughness: 0.88,
         emissive: new THREE.Color('#5a4224'),
         emissiveIntensity: 0.42,
         alphaTest: 0.5,
@@ -970,6 +1007,7 @@ export class KingdomScene25D {
       const dGeo = new THREE.PlaneGeometry(2.2, 2.2);
       dGeo.translate(0, 1.1, 0);
       const dm = new THREE.Mesh(dGeo, dMat);
+      dm.userData.disposeGeo = true;
       dm.position.set(wp.x, wp.y, 0.45);
       dm.scale.x = -1;
       this.scene.add(dm);
@@ -989,17 +1027,17 @@ export class KingdomScene25D {
 
       // 100% STATIC STONE BASE
       const baseMat = this.kingdom
-        ? new THREE.MeshStandardMaterial({
+        ? new THREE.MeshLambertMaterial({
             map: unlitTex,
             emissive: new THREE.Color('#261a1e'),
             emissiveIntensity: 0.22,
-            roughness: 0.9,
             alphaTest: 0.5,
           })
         : new THREE.MeshBasicMaterial({ map: unlitTex, transparent: true, alphaTest: 0.15 });
       const baseGeo = new THREE.PlaneGeometry(2.55, 2.98);
       baseGeo.translate(0, 1.46, 0);
       const altarBase = new THREE.Mesh(baseGeo, baseMat);
+      altarBase.userData.disposeGeo = true;
       altarBase.position.set(wp.x, wp.y, -0.35);
       altarBase.renderOrder = 5;
       this.scene.add(altarBase);
@@ -1057,6 +1095,7 @@ export class KingdomScene25D {
             : this.atlas.pickups.stone);
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.45 });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.92), mat);
+      mesh.userData.disposeGeo = true;
       mesh.position.set(wp.x, wp.y, 0.56);
       mesh.renderOrder = 8;
       this.scene.add(mesh);
@@ -1078,9 +1117,7 @@ export class KingdomScene25D {
     const eCount = snapshot.enemyCount ?? snapshot.enemies.length;
     while (this.enemySprites.length < eCount) {
       const mat = this.kingdom
-        ? new THREE.MeshStandardMaterial({
-            roughness: 0.86,
-            metalness: 0.14,
+        ? new THREE.MeshLambertMaterial({
             emissive: new THREE.Color('#321f27'),
             emissiveIntensity: 0.34,
             alphaTest: 0.5,
@@ -1593,10 +1630,17 @@ export class KingdomScene25D {
       const base = (this.smoothCamX * 0.58) % span;
       this.midHills[i].position.x = this.smoothCamX + (i - 1) * span - base;
     }
-    const reedSpan = this.foregroundReeds.length * 3.1;
-    for (let i = 0; i < this.foregroundReeds.length; i += 1) {
-      const rel = (((i * 3.1 - this.smoothCamX) % reedSpan) + reedSpan) % reedSpan;
-      this.foregroundReeds[i].position.x = this.smoothCamX + rel - reedSpan * 0.5;
+    if (this.reedInstanced) {
+      const reedSpan = this.reedCount * 3.1;
+      for (let i = 0; i < this.reedCount; i += 1) {
+        const h = 1.65 + (i % 3) * 0.46;
+        const rel = (((i * 3.1 - this.smoothCamX) % reedSpan) + reedSpan) % reedSpan;
+        this._instDummy.position.set(this.smoothCamX + rel - reedSpan * 0.5, -2.55 + h * 0.35, 3.1 + (i % 2) * 0.25);
+        this._instDummy.scale.set(1, h, 1);
+        this._instDummy.updateMatrix();
+        this.reedInstanced.setMatrixAt(i, this._instDummy.matrix);
+      }
+      this.reedInstanced.instanceMatrix.needsUpdate = true;
     }
 
     // Update Player sprite, weapon swap (STAFF/SWORD <-> SLING), prayer & charge indicator
@@ -1798,7 +1842,7 @@ export class KingdomScene25D {
     // Water reflection (40% RT, throttled every 2 frames unless pillar flashes)
     this.water.renderReflection(
       time,
-      this.foregroundReeds,
+      this.reflectionHidden,
       anyLit ? mainLitX : -999,
       anyLit ? 1.0 : 0.0,
       specX,
