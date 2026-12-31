@@ -2,13 +2,13 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Davi Adventures · Sandbox HD-2D (Blood WASM + Three.js)</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23231320'/%3E%3Cpath d='M16 5l4 10-4 12-4-12z' fill='%23ffcf6b'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Plus+Jakarta+Sans:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="sandbox/sandbox.css?v=2.0.0" />
+  <link rel="stylesheet" href="sandbox/sandbox.css?v=2.1.0" />
   <script type="importmap">
     {
       "imports": {
@@ -44,21 +44,91 @@
         </div>
       </aside>
 
-      <!-- Discreet top-right test controls -->
-      <nav class="hd-actions" aria-label="Controles de teste da sandbox">
+      <!-- Compact top-right mobile toolbar -->
+      <div class="hd-mobile-bar" aria-label="Atalhos rápidos mobile">
+        <button type="button" class="hd-btn hd-btn--compact" id="sb-btn-drawer" aria-expanded="false" aria-controls="sb-actions-menu">
+          Testes ▾
+        </button>
+        <button type="button" class="hd-btn hd-btn--icon" id="sb-btn-fs-mobile" aria-label="Tela cheia em paisagem" title="Tela cheia">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+            <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+            <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+            <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+          </svg>
+        </button>
+        <button type="button" class="hd-btn hd-btn--icon" id="sb-btn-pause-mobile" aria-label="Pausar" title="Pausar">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="4" width="4" height="16" rx="1" />
+            <rect x="14" y="4" width="4" height="16" rx="1" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Desktop inline actions / Mobile floating drawer -->
+      <nav class="hd-actions" id="sb-actions-menu" aria-label="Controles de teste da sandbox">
         <button type="button" class="hd-btn" id="sb-btn-bear">Spawn Urso</button>
         <button type="button" class="hd-btn" id="sb-btn-lion">Spawn Leão</button>
         <button type="button" class="hd-btn" id="sb-btn-goliath">Spawn Golias</button>
         <button type="button" class="hd-btn" id="sb-btn-mount">Montar (M)</button>
         <button type="button" class="hd-btn" id="sb-btn-debug">Debug (F1)</button>
-        <button type="button" class="hd-btn" id="sb-btn-pause" aria-label="Pausar (P)">Pausar (P)</button>
+        <button type="button" class="hd-btn hd-btn--desktop-only" id="sb-btn-fs" aria-label="Tela cheia">Tela Cheia</button>
+        <button type="button" class="hd-btn hd-btn--desktop-only" id="sb-btn-pause" aria-label="Pausar (P)">Pausar (P)</button>
         <a href="index.html" class="hd-btn hd-btn--link">← Campanha</a>
       </nav>
+
+      <!-- Non-blocking portrait landscape suggestion pill -->
+      <button type="button" class="hd-rotate-pill" id="sb-rotate-pill">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="7" width="18" height="10" rx="2" />
+          <path d="m14 3 3 3-3 3" />
+        </svg>
+        Tela Cheia (Paisagem)
+      </button>
 
       <!-- Subtle floating status toast -->
       <div class="hd-toast" id="sb-toast" role="status" aria-live="polite"></div>
 
-      <!-- Minimal bottom key hints -->
+      <!-- Transparent smartphone touch controls -->
+      <div class="hd-touch-controls" id="sb-touch-controls" aria-label="Controles de toque">
+        <div class="hd-touch-dpad" id="sb-touch-dpad">
+          <button type="button" class="hd-touch-btn hd-touch-move" id="sb-touch-left" aria-label="Mover para a esquerda">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>
+          <button type="button" class="hd-touch-btn hd-touch-move" id="sb-touch-right" aria-label="Mover para a direita">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="hd-touch-actions" id="sb-touch-actions">
+          <button type="button" class="hd-touch-btn hd-touch-special" id="sb-touch-special" aria-label="Corte da Unção">
+            <span class="hd-touch-glyph" aria-hidden="true">✦</span>
+            <span class="hd-touch-tag">Unção</span>
+          </button>
+          <button type="button" class="hd-touch-btn hd-touch-mount" id="sb-touch-mount" aria-label="Montar ou descer do Jumento">
+            <span class="hd-touch-glyph" aria-hidden="true">M</span>
+            <span class="hd-touch-tag">Montar</span>
+          </button>
+          <button type="button" class="hd-touch-btn hd-touch-attack" id="sb-touch-attack" aria-label="Atacar (segurar para carregar)">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m14.5 17.5-10-10V3h4.5l10 10" />
+              <path d="m13 19 6-6" />
+              <path d="m16 16 4 4" />
+            </svg>
+          </button>
+          <button type="button" class="hd-touch-btn hd-touch-jump" id="sb-touch-jump" aria-label="Pular">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m18 15-6-6-6 6" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Minimal bottom key hints (desktop only) -->
       <footer class="hd-hints" aria-label="Atalhos de teclado">
         <span><kbd>A/D</kbd> Mover</span>
         <span><kbd>Espaço</kbd> Pular</span>
@@ -92,6 +162,6 @@
   </main>
 
   <script src="game-wasm.js?v=0.4.2"></script>
-  <script type="module" src="src/renderer3d/sandbox_app.js?v=0.5.1"></script>
+  <script type="module" src="src/renderer3d/sandbox_app.js?v=0.5.2"></script>
 </body>
 </html>

@@ -825,6 +825,9 @@ export class KingdomScene25D {
   resize(width, height) {
     this.width = Math.max(320, width);
     this.height = Math.max(180, height);
+    this.isMobile = this.width <= 960 || this.height <= 520;
+    this.isPortrait = this.height > this.width;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 2));
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
@@ -848,8 +851,24 @@ export class KingdomScene25D {
     this.screenShake = Math.max(0, this.screenShake - dt * 1.4);
     const sx = (Math.random() - 0.5) * this.screenShake;
     const sy = (Math.random() - 0.5) * this.screenShake * 0.6;
-    this.camera.position.set(this.smoothCamX + sx, 2.75 + sy, 13.8);
-    this.camera.lookAt(this.smoothCamX, 1.35, 0);
+
+    // Mobile framing raises the ground band so translucent buttons rest cleanly over the river
+    let camY = 2.75;
+    let lookY = 1.35;
+    let camZ = 13.8;
+    if (this.isPortrait) {
+      const aspect = this.width / Math.max(1, this.height);
+      camZ = Math.min(24.5, Math.max(15.5, 13.8 / Math.max(0.54, aspect / 1.35)));
+      camY = 2.4;
+      lookY = 0.7;
+    } else if (this.isMobile) {
+      camY = 2.25;
+      lookY = 0.65;
+      camZ = 14.6;
+    }
+
+    this.camera.position.set(this.smoothCamX + sx, camY + sy, camZ);
+    this.camera.lookAt(this.smoothCamX, lookY, 0);
 
     // Keep sky & parallax planes locked relative to camera
     this.skyMesh.position.x = this.smoothCamX;
