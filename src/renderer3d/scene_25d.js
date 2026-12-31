@@ -60,12 +60,13 @@ import {
   bloodToWorld,
   bloodToWorldInto,
   enemyDims,
+  MOVE_SPEED,
+  PLAYER_DEATH_DURATION,
 } from './blood_bridge.js';
 import { PixelSpriteAtlas } from './pixel_sprites.js';
 import { setSheetFrame } from './kingdom_atlas.js';
 import { WaterReflectionSystem } from './water_shader.js';
 import { LightingAndBloom } from './lighting_and_bloom.js';
-import { DavidCharacterRig } from './david_rig.js';
 import { createXrayTextureSet, createDroppedWeaponTextures } from './xray_textures.js';
 
 const FIRE_PILLAR_DURATION = 1.15;
@@ -341,9 +342,6 @@ export class KingdomScene25D {
 
     this._buildSkyAndParallax();
     this._buildPlayer();
-    this.davidRig = new DavidCharacterRig(THREE);
-    this.davidRig.group.visible = false;
-    this.scene.add(this.davidRig.group);
     this._buildFirePillar();
     this._buildBossOverlays();
     this._buildEmbers();
@@ -430,6 +428,9 @@ export class KingdomScene25D {
       this.davidSlingSheet = this.kingdom.sprites.david_sling
         ? this.kingdom.cloneSheet('david_sling')
         : this.davidFootSheet;
+      this.davidChargeWalkSheet = this.kingdom.sprites.david_charge_walk
+        ? this.kingdom.cloneSheet('david_charge_walk')
+        : null;
       this.davidDonkeySheet = this.kingdom.cloneSheet('david_donkey');
       this.playerMat = new THREE.MeshLambertMaterial({
         map: this.davidFootSheet.tex,
@@ -439,6 +440,7 @@ export class KingdomScene25D {
         side: THREE.DoubleSide,
       });
     } else {
+      this.davidChargeWalkSheet = null;
       this.playerMat = new THREE.MeshBasicMaterial({
         map: this.atlas.david.idle[0],
         transparent: true,
@@ -446,6 +448,11 @@ export class KingdomScene25D {
         side: THREE.DoubleSide,
       });
     }
+    this._playerStridePhase = 0;
+    this._playerRunBlend = 0;
+    this._playerChargeBlend = 0;
+    this._lastPlayerDeathState = DEATH_ALIVE;
+
     const geo = new THREE.PlaneGeometry(1.65, 1.65);
     geo.translate(0, 0.825, 0);
     this.playerMesh = new THREE.Mesh(geo, this.playerMat);
@@ -465,6 +472,20 @@ export class KingdomScene25D {
     this.chargeAuraMesh.visible = false;
     this.chargeAuraMesh.renderOrder = 9;
     this.scene.add(this.chargeAuraMesh);
+
+    // Persistent golden glow sprite anchored at David's pulled-back staff tip while charging
+    this.staffTipGlowMat = new THREE.MeshBasicMaterial({
+      map: this.radialGlowTex,
+      color: '#ffe27c',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.staffTipGlowMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), this.staffTipGlowMat);
+    this.staffTipGlowMesh.visible = false;
+    this.staffTipGlowMesh.renderOrder = 12;
+    this.scene.add(this.staffTipGlowMesh);
 
     // Persistent spinning golden sling arc indicator above David when charging WEAPON_SLING
     this.slingSpinMat = new THREE.MeshBasicMaterial({
@@ -949,6 +970,9 @@ export class KingdomScene25D {
     if (this.firePillarGroup) this.firePillarGroup.visible = false;
     if (this.foreheadGlintMesh) this.foreheadGlintMesh.visible = false;
     if (this.stunHaloMesh) this.stunHaloMesh.visible = false;
+    if (this.staffTipGlowMesh) this.staffTipGlowMesh.visible = false;
+    this._playerRunBlend = 0;
+    this._playerChargeBlend = 0;
     this._lastPlayerDeathState = DEATH_ALIVE;
     if (this.ashPoints) {
       const pos = this.ashPoints.geometry.attributes.position;
@@ -1796,7 +1820,7 @@ export class KingdomScene25D {
     ctx.clearRect(0, 0, this.width, this.height);
     ctx.save();
 
-    // Compact enemy HP bars (hidden at 100% HP; #2E1E16 track / #A6382E fill)
+    // Compact enemy HP bars (hidden at 100% HP; #2E1E16 track / #A6382E fill + bronze rim)
     if (hasEnemyHpBars) {
       for (let i = 0; i < eCount; i += 1) {
         const e = snapshot.enemies[i];
@@ -1805,20 +1829,25 @@ export class KingdomScene25D {
         if (ds !== DEATH_ALIVE) continue;
         if (e.hp >= e.maxHp && !(e.hpBarTimer > 0)) continue;
         const dims = enemyDims(e.kind);
-        const bw = e.kind === ENEMY_GOLIATH ? 84 : (e.kind === ENEMY_BEAR || e.kind === ENEMY_LION) ? 56 : 44;
-        const bh = e.kind === ENEMY_GOLIATH ? 7 : 5;
-        bloodToWorldInto(e.x, e.y - dims.h - (e.kind === ENEMY_GOLIATH ? 18 : 12), this._aPos);
+        const bw = e.kind === ENEMY_GOLIATH ? 96 : (e.kind === ENEMY_BEAR || e.kind === ENEMY_LION) ? 66 : 52;
+        const bh = e.kind === ENEMY_GOLIATH ? 9 : (e.kind === ENEMY_BEAR || e.kind === ENEMY_LION) ? 8 : 7;
+        bloodToWorldInto(e.x, e.y - dims.h - (e.kind === ENEMY_GOLIATH ? 20 : 14), this._aPos);
         this._projectInto(this._aPos.x, this._aPos.y, 0.72, this._projOut);
         const bx = Math.round(this._projOut.x - bw * 0.5);
         const by = Math.round(this._projOut.y - bh);
         const ratio = Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp)));
+        ctx.fillStyle = 'rgba(14, 8, 12, 0.88)';
+        ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
         ctx.fillStyle = '#2E1E16';
         ctx.fillRect(bx, by, bw, bh);
         if (ratio > 0) {
+          const fw = Math.round((bw - 2) * ratio);
           ctx.fillStyle = '#A6382E';
-          ctx.fillRect(bx + 1, by + 1, Math.round((bw - 2) * ratio), bh - 2);
+          ctx.fillRect(bx + 1, by + 1, fw, bh - 2);
+          ctx.fillStyle = '#c44a3f';
+          ctx.fillRect(bx + 1, by + 1, fw, 1);
         }
-        ctx.strokeStyle = '#5c4330';
+        ctx.strokeStyle = '#c89b5c';
         ctx.lineWidth = 1;
         ctx.strokeRect(bx - 0.5, by - 0.5, bw + 1, bh + 1);
       }
@@ -1920,9 +1949,15 @@ export class KingdomScene25D {
         ctx.fillStyle = '#6ec8ff';
         ctx.fillRect(this._projOut2.x - 3, this._projOut2.y - 3, 6, 6);
 
+        const ds = e.deathState ?? e.death_state ?? DEATH_ALIVE;
+        const hasBar = ds === DEATH_ALIVE && (e.hp < e.maxHp || e.hpBarTimer > 0);
         ctx.fillStyle = '#ffe8a8';
         const stateName = AI_STATE_NAMES[e.aiState] || String(e.aiState);
-        ctx.fillText(`${ENEMY_NAMES[e.kind] || '?'} · ${stateName} HP:${e.hp}`, this._projOut.x - 4, this._projOut.y - 5);
+        ctx.fillText(
+          `${ENEMY_NAMES[e.kind] || '?'} · ${stateName} HP:${e.hp}`,
+          this._projOut.x - 4,
+          this._projOut.y - (hasBar ? 22 : 6)
+        );
       }
 
       // Top-left telemetry strip
@@ -2052,8 +2087,8 @@ export class KingdomScene25D {
       this.reedInstanced.instanceMatrix.needsUpdate = true;
     }
 
-    // Update Player: articulated DavidCharacterRig on foot (smooth run, opposing arm swing, charged walk, fainting)
-    // vs Kingdom sprite sheet when mounted on Donkey or Praying.
+    // Update Player: 100% Hi-Bit Kingdom sprites (david_foot, david_sling, david_charge_walk, david_donkey)
+    // with smooth sinusoidal stride bob, subtle forward lean, whirling sling arc, staff tip glow, and fainting collapse.
     const p = snapshot.player;
     bloodToWorldInto(p.x, p.y, this._pPos);
     let animLabel = 'IDLE';
@@ -2062,7 +2097,18 @@ export class KingdomScene25D {
     const isPraying = p.attackState === ATK_PRAYING;
     const isCharging = p.attackState === ATK_CHARGE;
     const pDeathState = p.deathState ?? p.death_state ?? DEATH_ALIVE;
-    const useRig = Boolean(this.davidRig) && !p.mounted && !isPraying;
+    const speed = Math.abs(p.vx);
+    const isMoving = speed > 16;
+    const blendAlpha = 1 - Math.exp(-12 * Math.max(0.001, dt));
+    const strideRate = isMoving ? speed * dt * (p.mounted ? 0.048 : 0.045) : dt * 1.2;
+    this._playerStridePhase += strideRate;
+    const runTarget = (p.onGround && isMoving && !isCharging && !isPraying && pDeathState === DEATH_ALIVE)
+      ? Math.min(1, speed / Math.max(1, MOVE_SPEED * 0.72))
+      : 0;
+    const chargeTarget = (isCharging && pDeathState === DEATH_ALIVE) ? 1 : 0;
+    this._playerRunBlend += (runTarget - this._playerRunBlend) * blendAlpha;
+    this._playerChargeBlend += (chargeTarget - this._playerChargeBlend) * blendAlpha;
+    const chargeRatio = p.chargeRatio ?? p.charge_ratio ?? Math.min(1, p.chargeTime / CHARGE_READY_SEC);
 
     // Trigger dropped weapon & dust when David begins fainting collapse
     if (pDeathState !== DEATH_ALIVE && this._lastPlayerDeathState === DEATH_ALIVE) {
@@ -2075,37 +2121,64 @@ export class KingdomScene25D {
       this._lastPlayerDeathState = DEATH_ALIVE;
     }
 
-    if (useRig) {
-      this.playerMesh.visible = false;
-      this.davidRig.group.visible = true;
-      this.davidRig.update(p, dt, time, this._pPos.x, this._pPos.y);
-      if (pDeathState !== DEATH_ALIVE) animLabel = 'DEATH';
-      else if (p.attackState === ATK_SPECIAL_RELEASE) animLabel = 'SPECIAL';
-      else if (p.attackState === ATK_SLASH) animLabel = 'ATTACK';
-      else if (isCharging) animLabel = Math.abs(p.vx) > 16 ? 'CHARGE_WALK' : 'CHARGE';
-      else if (!p.onGround) animLabel = 'JUMP';
-      else if (Math.abs(p.vx) > 18) animLabel = 'RUN';
-      else animLabel = 'IDLE';
-    } else {
-      if (this.davidRig) this.davidRig.group.visible = false;
-      this.playerMesh.visible = true;
-      if (this.kingdom) {
-        const sheet = isPraying
-          ? this.davidSlingSheet
-          : p.mounted
-          ? this.davidDonkeySheet
-          : isSling
-          ? this.davidSlingSheet
-          : this.davidFootSheet;
-        if (this.playerMat.map !== sheet.tex) {
-          this.playerMat.map = sheet.tex;
-          this.playerMat.needsUpdate = true;
-        }
-        let col = 0;
-        let row = 0;
-        if (pDeathState !== DEATH_ALIVE) {
-          row = 1; col = 3; animLabel = 'DEATH';
-        } else if (isPraying) {
+    this.playerMesh.visible = true;
+    let vibX = 0;
+    let bobY = 0;
+    let leanZ = 0;
+    let strideScaleX = 1;
+    let strideScaleY = 1;
+
+    if (this.kingdom) {
+      const useChargeWalk = isCharging && !p.mounted && !isPraying && pDeathState === DEATH_ALIVE && Boolean(this.davidChargeWalkSheet);
+      const sheet = useChargeWalk
+        ? this.davidChargeWalkSheet
+        : isPraying
+        ? this.davidSlingSheet
+        : p.mounted
+        ? this.davidDonkeySheet
+        : isSling
+        ? this.davidSlingSheet
+        : this.davidFootSheet;
+      if (this.playerMat.map !== sheet.tex) {
+        this.playerMat.map = sheet.tex;
+        this.playerMat.needsUpdate = true;
+      }
+
+      const sc = p.mounted ? 1.44 : 1.04;
+      let col = 0;
+      let row = 0;
+
+      if (pDeathState !== DEATH_ALIVE) {
+        row = 1;
+        col = 3;
+        animLabel = 'DEATH';
+        const dTimer = p.deathTimer ?? p.death_timer ?? 0;
+        const elapsed = Math.max(0, PLAYER_DEATH_DURATION - dTimer);
+        const t = Math.min(1, elapsed / 0.44);
+        const easeOut = 1 - (1 - t) * (1 - t);
+        const bounce = elapsed > 0.38 && elapsed < 0.62
+          ? Math.sin(((elapsed - 0.38) / 0.24) * Math.PI) * 0.14
+          : 0;
+        const fade = elapsed > 0.68 ? Math.max(0, 1 - (elapsed - 0.68) / 0.36) : 1;
+        const needFade = fade < 0.99;
+        this.playerMat.transparent = true;
+        this.playerMat.opacity = fade;
+        this.playerMat.alphaTest = needFade ? 0.05 : 0.45;
+        this.playerMat.depthWrite = !needFade;
+        this.playerMat.color.copy(this._colorWhite);
+        this.playerMat.emissive.copy(this._colorEmissiveBase);
+        this.playerMat.emissiveIntensity = 0.24;
+        setSheetFrame(sheet.tex, col, row, sheet.cols, sheet.rows);
+        this.playerMesh.position.set(this._pPos.x, this._pPos.y + bounce + easeOut * 0.12, 0.62);
+        this.playerMesh.rotation.z = -dir * easeOut * 1.44;
+        this.playerMesh.scale.set(dir * sc * p.squashX, sc * p.squashY * (1 - easeOut * 0.16), 1);
+      } else {
+        this.playerMat.transparent = false;
+        this.playerMat.opacity = 1;
+        this.playerMat.alphaTest = 0.5;
+        this.playerMat.depthWrite = true;
+
+        if (isPraying) {
           row = 1; col = 3; animLabel = 'PRAYING';
         } else if (p.hitFlash > 0.08 && !p.mounted && !isSling) {
           row = 1; col = 3; animLabel = 'HURT';
@@ -2113,17 +2186,36 @@ export class KingdomScene25D {
           row = 1; col = p.mounted ? 3 : isSling ? 1 : 2; animLabel = 'SPECIAL';
         } else if (p.attackState === ATK_SLASH) {
           row = 1; col = p.mounted ? 2 : 1; animLabel = 'ATTACK';
+        } else if (useChargeWalk) {
+          if (isSling) {
+            row = 0;
+            col = isMoving ? (Math.floor(this._playerStridePhase) % 4) : (Math.floor(time * 9) % 4);
+          } else {
+            row = 1;
+            col = isMoving ? (Math.floor(this._playerStridePhase) % 4) : Math.min(3, Math.floor(chargeRatio * 3.5));
+            vibX = Math.sin(time * 42) * 0.024 * chargeRatio;
+          }
+          bobY = isMoving ? Math.abs(Math.sin(this._playerStridePhase * Math.PI * 0.5)) * 0.045 : 0;
+          leanZ = isMoving ? -dir * 0.04 * this._playerChargeBlend : 0;
+          animLabel = isMoving ? 'CHARGE_WALK' : 'CHARGE';
         } else if (isCharging) {
-          row = 1; col = p.mounted ? 3 : 2; animLabel = Math.abs(p.vx) > 18 ? 'CHARGE_WALK' : 'CHARGE';
+          row = 1; col = p.mounted ? 3 : 2; animLabel = isMoving ? 'CHARGE_WALK' : 'CHARGE';
         } else if (!p.onGround) {
           row = 1; col = p.mounted ? 1 : 0; animLabel = 'JUMP';
-        } else if (Math.abs(p.vx) > 18) {
+        } else if (isMoving) {
           if (p.mounted) {
             const g = Math.floor(time * 9) % 4;
             if (g === 3) { row = 1; col = 0; } else { row = 0; col = 1 + g; }
+            bobY = Math.abs(Math.sin(this._playerStridePhase * Math.PI * 0.5)) * 0.06 * this._playerRunBlend;
             animLabel = 'GALLOP';
           } else {
-            row = 0; col = 1 + (Math.floor(time * 8) % 3);
+            const pingPong = [1, 2, 3, 2];
+            row = 0;
+            col = pingPong[Math.floor(this._playerStridePhase) % 4];
+            bobY = Math.abs(Math.sin(this._playerStridePhase * Math.PI * 0.5)) * 0.075 * this._playerRunBlend;
+            leanZ = -dir * 0.065 * this._playerRunBlend;
+            strideScaleX = 1 + Math.sin(this._playerStridePhase * Math.PI) * 0.025 * this._playerRunBlend;
+            strideScaleY = 1 - Math.sin(this._playerStridePhase * Math.PI) * 0.02 * this._playerRunBlend;
             animLabel = 'RUN';
           }
         }
@@ -2133,45 +2225,60 @@ export class KingdomScene25D {
         this.playerMat.emissive.copy(
           isPraying ? this._colorPray : chargeReady ? this._colorChargeReady : isCharging ? this._colorCharge : this._colorEmissiveBase
         );
-        this.playerMat.emissiveIntensity = isPraying ? 0.62 : chargeReady ? 0.95 : isCharging ? 0.72 : p.hitFlash > 0 ? 0.95 : 0.36;
-        const sc = p.mounted ? 1.44 : 1.04;
-        this.playerMesh.position.set(this._pPos.x, this._pPos.y, 0.62);
-        this.playerMesh.scale.set(dir * sc * p.squashX, sc * p.squashY, 1);
-      } else {
-        const set = p.mounted ? this.atlas.davidDonkey : this.atlas.david;
-        let tex = set.idle[Math.floor(time * 2.4) % set.idle.length];
-        if (isPraying) { tex = set.idle[0]; animLabel = 'PRAYING'; }
-        else if (p.attackState === ATK_SPECIAL_RELEASE) { tex = set.special[0]; animLabel = 'SPECIAL'; }
-        else if (p.attackState === ATK_SLASH) { tex = set.attack[0]; animLabel = 'ATTACK'; }
-        else if (isCharging) { tex = set.special[0]; animLabel = 'CHARGE'; }
-        else if (!p.onGround) { tex = set.jump[0]; animLabel = 'JUMP'; }
-        else if (Math.abs(p.vx) > 18) { tex = set.run[Math.floor(time * (p.mounted ? 9 : 7)) % set.run.length]; animLabel = p.mounted ? 'GALLOP' : 'RUN'; }
-        this.playerMat.map = tex;
-        this.playerMat.color.copy(p.hitFlash > 0 ? this._colorHit : isCharging ? this._colorChargeReady : this._colorWhite);
-        const baseW = p.mounted ? 2.25 : 1.5;
-        const baseH = p.mounted ? 2.25 : 1.8;
-        this.playerMesh.position.set(this._pPos.x, this._pPos.y, 0.62);
-        this.playerMesh.scale.set(dir * (baseW / 1.5) * p.squashX, (baseH / 1.8) * p.squashY, 1);
+        this.playerMat.emissiveIntensity = isPraying ? 0.62 : chargeReady ? 0.92 : isCharging ? 0.68 : p.hitFlash > 0 ? 0.95 : 0.36;
+        this.playerMesh.rotation.z = leanZ;
+        this.playerMesh.position.set(this._pPos.x + vibX, this._pPos.y + bobY, 0.62);
+        this.playerMesh.scale.set(dir * sc * p.squashX * strideScaleX, sc * p.squashY * strideScaleY, 1);
       }
+    } else {
+      const set = p.mounted ? this.atlas.davidDonkey : this.atlas.david;
+      let tex = set.idle[Math.floor(time * 2.4) % set.idle.length];
+      if (isPraying) { tex = set.idle[0]; animLabel = 'PRAYING'; }
+      else if (p.attackState === ATK_SPECIAL_RELEASE) { tex = set.special[0]; animLabel = 'SPECIAL'; }
+      else if (p.attackState === ATK_SLASH) { tex = set.attack[0]; animLabel = 'ATTACK'; }
+      else if (isCharging) { tex = set.special[0]; animLabel = isMoving ? 'CHARGE_WALK' : 'CHARGE'; }
+      else if (!p.onGround) { tex = set.jump[0]; animLabel = 'JUMP'; }
+      else if (isMoving) { tex = set.run[Math.floor(time * (p.mounted ? 9 : 7)) % set.run.length]; animLabel = p.mounted ? 'GALLOP' : 'RUN'; }
+      this.playerMat.map = tex;
+      this.playerMat.color.copy(p.hitFlash > 0 ? this._colorHit : isCharging ? this._colorChargeReady : this._colorWhite);
+      const baseW = p.mounted ? 2.25 : 1.5;
+      const baseH = p.mounted ? 2.25 : 1.8;
+      this.playerMesh.rotation.z = 0;
+      this.playerMesh.position.set(this._pPos.x, this._pPos.y, 0.62);
+      this.playerMesh.scale.set(dir * (baseW / 1.5) * p.squashX, (baseH / 1.8) * p.squashY, 1);
     }
 
-    // Charge aura + whirling Sling visual indicator (hide duplicate sling arc when articulated rig whirls it)
-    if (isCharging && p.chargeTime > 0.04) {
+    // Charge aura + additive staff tip glow + whirling sling arc
+    if (isCharging && p.chargeTime > 0.04 && pDeathState === DEATH_ALIVE) {
       const pct = Math.min(1, p.chargeTime / CHARGE_READY_SEC);
-      const pulse = pct >= 1 ? (1.15 + Math.sin(time * 26) * 0.22) : (0.65 + pct * 0.5);
+      const pulse = pct >= 1 ? (1.12 + Math.sin(time * 26) * 0.2) : (0.62 + pct * 0.48);
       this.chargeAuraMesh.visible = true;
-      this.chargeAuraMesh.position.set(this._pPos.x, this._pPos.y + 0.78, 0.58);
+      this.chargeAuraMesh.position.set(this._pPos.x + vibX, this._pPos.y + 0.78 + bobY, 0.58);
       this.chargeAuraMesh.scale.set(pulse, pulse, 1);
-      this.chargeAuraMat.opacity = 0.24 + pct * 0.45;
+      this.chargeAuraMat.opacity = 0.22 + pct * 0.42;
       this.chargeAuraMat.color.copy(pct >= 1 ? this._colorChargeReady : this._colorCharge);
 
-      const showSpin = isSling && !useRig;
-      this.slingSpinMesh.visible = showSpin;
-      if (showSpin) {
-        this.slingSpinMesh.position.set(this._pPos.x + dir * 0.14, this._pPos.y + (p.mounted ? 1.72 : 1.48), 0.72);
+      const showStaffGlow = !isSling && !p.mounted;
+      this.staffTipGlowMesh.visible = showStaffGlow;
+      if (showStaffGlow) {
+        const gScale = (0.58 + pct * 0.62) + (pct >= 1 ? Math.sin(time * 28) * 0.14 : 0);
+        this.staffTipGlowMesh.position.set(this._pPos.x - dir * 0.54 + vibX, this._pPos.y + 1.06 + bobY, 0.72);
+        this.staffTipGlowMesh.scale.set(gScale, gScale, 1);
+        this.staffTipGlowMat.opacity = 0.28 + pct * 0.64;
+        this.staffTipGlowMat.color.copy(pct >= 1 ? this._colorChargeReady : this._colorCharge);
+      }
+
+      this.slingSpinMesh.visible = isSling;
+      if (isSling) {
+        const useWalkSling = Boolean(this.davidChargeWalkSheet) && !p.mounted;
+        this.slingSpinMesh.position.set(
+          this._pPos.x + (useWalkSling ? -dir * 0.06 : dir * 0.14),
+          this._pPos.y + (p.mounted ? 1.72 : useWalkSling ? 1.42 + bobY : 1.48),
+          0.72
+        );
         this.slingSpinMesh.rotation.z = time * (10 + pct * 14) * dir;
-        this.slingSpinMesh.scale.set(0.75 + pct * 0.45, 0.75 + pct * 0.45, 1);
-        this.slingSpinMat.opacity = 0.45 + pct * 0.5;
+        this.slingSpinMesh.scale.set(0.72 + pct * 0.36, 0.72 + pct * 0.36, 1);
+        this.slingSpinMat.opacity = (useWalkSling ? 0.28 : 0.45) + pct * (useWalkSling ? 0.32 : 0.5);
       }
     } else if (isPraying) {
       this.chargeAuraMesh.visible = true;
@@ -2180,9 +2287,11 @@ export class KingdomScene25D {
       this.chargeAuraMesh.scale.set(pPulse, pPulse, 1);
       this.chargeAuraMat.opacity = 0.36;
       this.chargeAuraMat.color.copy(this._colorPray);
+      this.staffTipGlowMesh.visible = false;
       this.slingSpinMesh.visible = false;
     } else {
       this.chargeAuraMesh.visible = false;
+      this.staffTipGlowMesh.visible = false;
       this.slingSpinMesh.visible = false;
     }
 
@@ -2301,7 +2410,10 @@ export class KingdomScene25D {
   dispose() {
     this.atlas.dispose();
     if (this.kingdom) this.kingdom.dispose();
-    if (this.davidRig) this.davidRig.dispose();
+    if (this.staffTipGlowMesh) {
+      this.staffTipGlowMesh.geometry?.dispose();
+      this.staffTipGlowMat?.dispose();
+    }
     if (this.xrayTex) {
       Object.values(this.xrayTex).forEach((t) => t.dispose());
     }

@@ -12,7 +12,7 @@
   } = window.CaminhoDeserto;
 
   const EXPECTED_STATE_SIZE = 4916;
-  const WASM_URL = 'game.wasm?v=0.8.0-4916';
+  const WASM_URL = 'game.wasm?v=0.8.1-4916';
 
   const PHASE_READY = 0;
   const PHASE_PLAYING = 1;

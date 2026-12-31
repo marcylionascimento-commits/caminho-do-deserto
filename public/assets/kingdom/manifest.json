@@ -17,6 +17,14 @@
       "frameH": 128,
       "pivot": "bottom-center"
     },
+    "david_charge_walk": {
+      "file": "david_charge_walk.png",
+      "cols": 4,
+      "rows": 2,
+      "frameW": 128,
+      "frameH": 128,
+      "pivot": "bottom-center"
+    },
     "david_donkey": {
       "file": "david_donkey.png",
       "cols": 4,
