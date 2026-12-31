@@ -12,7 +12,7 @@
   } = window.CaminhoDeserto;
 
   const EXPECTED_STATE_SIZE = 4448;
-  const WASM_URL = 'game.wasm?v=0.4.1-4448';
+  const WASM_URL = 'game.wasm?v=0.4.2-4448';
 
   const PHASE_READY = 0;
   const PHASE_PLAYING = 1;
@@ -134,6 +134,7 @@
     touchLeft: document.getElementById('touch-left'),
     touchRight: document.getElementById('touch-right'),
     touchWeapon: document.getElementById('touch-weapon'),
+    touchSpecial: document.getElementById('touch-special'),
     touchJump: document.getElementById('touch-jump'),
     touchAttack: document.getElementById('touch-attack'),
     touchInteract: document.getElementById('touch-interact'),
@@ -145,7 +146,7 @@
   };
 
   const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const renderer = new DesertRenderer(dom.canvas, reducedMotionQuery.matches);
+  let renderer = null;
   const audio = new DesertAudio();
   const dialogue = new DialogueController();
   const flow = new CampaignFlow();
@@ -253,7 +254,7 @@
     switchWeaponQueued = false;
     interactQueued = false;
     pointerAttacking = false;
-    [dom.touchLeft, dom.touchRight, dom.touchJump, dom.touchAttack].forEach((el) => {
+    [dom.touchLeft, dom.touchRight, dom.touchJump, dom.touchAttack, dom.touchSpecial].forEach((el) => {
       if (el) el.classList.remove('is-pressed');
     });
   }
@@ -460,43 +461,43 @@
   function handleEvents(ev) {
     if (!ev) return;
     const p = snapshot.player;
-    if (ev & EVENT_JUMP) { audio.playJump(); renderer.spawnDust(p.x, p.y, p.facing, p.mounted === 1); }
-    if (ev & EVENT_LAND) { audio.playLand(); renderer.spawnDust(p.x, p.y, 0, p.mounted === 1); }
-    if (ev & EVENT_STEP) { audio.playStep(); renderer.spawnDust(p.x, p.y, p.facing, false); }
-    if (ev & EVENT_CAMEL_STEP) { audio.playCamelStep(); renderer.spawnDust(p.x, p.y, p.facing, true); }
+    if (ev & EVENT_JUMP) { audio.playJump(); renderer?.spawnDust(p.x, p.y, p.facing, p.mounted === 1); }
+    if (ev & EVENT_LAND) { audio.playLand(); renderer?.spawnDust(p.x, p.y, 0, p.mounted === 1); }
+    if (ev & EVENT_STEP) { audio.playStep(); renderer?.spawnDust(p.x, p.y, p.facing, false); }
+    if (ev & EVENT_CAMEL_STEP) { audio.playCamelStep(); renderer?.spawnDust(p.x, p.y, p.facing, true); }
     if (ev & EVENT_SLASH) audio.playSlash();
     if (ev & EVENT_SLING) audio.playSling();
     if (ev & EVENT_CHARGE_READY) audio.playChargeReady();
-    if (ev & EVENT_SPECIAL) { audio.playSpecial(); renderer.triggerShake(4, 0.14); }
-    if (ev & EVENT_ANOINTED_STONE) { audio.playAnointedStone(); renderer.triggerShake(3.5, 0.12); }
-    if (ev & EVENT_HIT_ENEMY) { audio.playHitEnemy(); renderer.spawnSparks(p.x + p.facing * 42, p.y - 28, '#ffe082'); }
-    if (ev & EVENT_ENEMY_KO) { audio.playEnemyKo(); renderer.triggerShake(5, 0.16); }
-    if (ev & EVENT_BLOCKED) { audio.playBlocked(); renderer.spawnSparks(p.x + p.facing * 36, p.y - 28, '#d8e3ec'); }
-    if (ev & EVENT_PLAYER_HIT) { audio.playPlayerHit(); renderer.triggerShake(6, 0.22); }
+    if (ev & EVENT_SPECIAL) { audio.playSpecial(); renderer?.triggerShake(4, 0.14); }
+    if (ev & EVENT_ANOINTED_STONE) { audio.playAnointedStone(); renderer?.triggerShake(3.5, 0.12); }
+    if (ev & EVENT_HIT_ENEMY) { audio.playHitEnemy(); renderer?.spawnSparks(p.x + p.facing * 42, p.y - 28, '#ffe082'); }
+    if (ev & EVENT_ENEMY_KO) { audio.playEnemyKo(); renderer?.triggerShake(5, 0.16); }
+    if (ev & EVENT_BLOCKED) { audio.playBlocked(); renderer?.spawnSparks(p.x + p.facing * 36, p.y - 28, '#d8e3ec'); }
+    if (ev & EVENT_PLAYER_HIT) { audio.playPlayerHit(); renderer?.triggerShake(6, 0.22); }
     if (ev & EVENT_ARMOR_BREAK) { audio.playArmorBreak(); showCustomToast('Proteção Quebrada!', 1.8); }
-    if (ev & EVENT_WATER) { audio.playWater(); renderer.spawnWaterBurst(p.x, p.y - 28); }
-    if (ev & EVENT_ARMOR_PICKUP) { audio.playArmorPickup(); renderer.spawnArmorBurst(p.x, p.y - 28); showCustomToast('Proteção Restaurada', 1.7); }
+    if (ev & EVENT_WATER) { audio.playWater(); renderer?.spawnWaterBurst(p.x, p.y - 28); }
+    if (ev & EVENT_ARMOR_PICKUP) { audio.playArmorPickup(); renderer?.spawnArmorBurst(p.x, p.y - 28); showCustomToast('Proteção Restaurada', 1.7); }
     if (ev & EVENT_SMOOTH_STONE) {
       audio.playSmoothStone();
-      renderer.spawnSmoothStoneBurst(p.x, p.y - 28);
+      renderer?.spawnSmoothStoneBurst(p.x, p.y - 28);
       showCustomToast(`Pedra Lisa (${p.smoothStones}/5)`, 1.9);
     }
-    if (ev & EVENT_ALTAR) { audio.playAltar(); renderer.spawnAltarBurst(p.x, p.y); showCustomToast('Altar Ativado', 2.4); }
-    if (ev & EVENT_OASIS_DRINK) { audio.playOasisDrink(); renderer.spawnWaterBurst(p.x, p.y - 20); showCustomToast('Águas de Repouso', 2.2); }
+    if (ev & EVENT_ALTAR) { audio.playAltar(); renderer?.spawnAltarBurst(p.x, p.y); showCustomToast('Altar Ativado', 2.4); }
+    if (ev & EVENT_OASIS_DRINK) { audio.playOasisDrink(); renderer?.spawnWaterBurst(p.x, p.y - 20); showCustomToast('Águas de Repouso', 2.2); }
     if (ev & EVENT_MOUNT_CAMEL) audio.playMountCamel();
     if (ev & EVENT_RESPAWN) audio.playRespawn();
     if (ev & EVENT_WEAPON_SWITCH) audio.playWeaponSwitch();
-    if (ev & EVENT_BOSS_STUN) { audio.playBossStun(); renderer.triggerShake(8, 0.28); }
-    if (ev & EVENT_BOSS_SLAM) { audio.playBossSlam(); renderer.triggerShake(7, 0.22); }
+    if (ev & EVENT_BOSS_STUN) { audio.playBossStun(); renderer?.triggerShake(8, 0.28); }
+    if (ev & EVENT_BOSS_SLAM) { audio.playBossSlam(); renderer?.triggerShake(7, 0.22); }
     if (ev & EVENT_BOSS_PHASE) {
       audio.playBossPhase();
-      renderer.triggerShake(9, 0.30);
+      renderer?.triggerShake(9, 0.30);
       showCustomToast(`Golias · Fase ${snapshot.bossPhase}`, 2.5);
     }
     if (ev & EVENT_SPEAR_EMBED) { audio.playSpearEmbed(); showCustomToast('Suba na Lança!', 2.2); }
     if (ev & EVENT_BOSS_KNEEL) {
       audio.playBossKneel();
-      renderer.triggerShake(10, 0.36);
+      renderer?.triggerShake(10, 0.36);
       showCustomToast('Dê o Golpe Final!', 3.2);
     }
     if (ev & EVENT_SWORD_UNLOCK) {
@@ -655,7 +656,7 @@
     toggleOverlay(dom.overlayPause, flow.isPaused);
 
     const playingActive = flow.mode === 'playing' && !flow.isPaused;
-    dom.touchControls.classList.toggle('is-active', playingActive && isTouchDevice);
+    dom.touchControls.classList.toggle('is-active', playingActive);
     if (dom.btnPause) {
       dom.btnPause.hidden = flow.mode !== 'playing';
       dom.btnPause.setAttribute('aria-pressed', String(flow.isPaused));
@@ -695,7 +696,7 @@
     flow.stageId = flow.normalizeStage(stageId);
     flow.restartPlayingImmediate();
     clearInputs();
-    renderer.clearEffects();
+    renderer?.clearEffects();
     lastMs = 0;
     customToastTimer = 0;
     audio.setPaused(document.hidden);
@@ -704,7 +705,7 @@
     lastHudKey = '';
     syncHud();
     syncOverlaysAndControls();
-    renderer.render(snapshot);
+    renderer?.render(snapshot);
     resumeLoop();
   }
 
@@ -745,7 +746,7 @@
     dialogue.active = false;
     flow.returnToTitle();
     clearInputs();
-    renderer.clearEffects();
+    renderer?.clearEffects();
     lastMs = 0;
     customToastTimer = 0;
     audio.setPaused(document.hidden);
@@ -755,7 +756,7 @@
       readSnapshot();
       lastHudKey = '';
       syncHud();
-      renderer.render(snapshot);
+      renderer?.render(snapshot);
     }
     syncOverlaysAndControls();
     resumeLoop();
@@ -794,8 +795,8 @@
       readSnapshot();
     }
 
-    renderer.updateEffects(dt);
-    renderer.render(snapshot);
+    renderer?.updateEffects(dt);
+    renderer?.render(snapshot);
     syncHud();
     rafId = requestAnimationFrame(tick);
   }
@@ -876,18 +877,21 @@
   }
 
   function bindEvents() {
-    window.addEventListener('resize', () => renderer.resize());
+    window.addEventListener('resize', () => renderer?.resize());
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => renderer?.resize(), 120);
+    });
     document.addEventListener('fullscreenchange', () => {
       const fs = Boolean(document.fullscreenElement);
       dom.btnFullscreen.setAttribute('aria-pressed', String(fs));
-      renderer.resize();
+      renderer?.resize();
     });
     document.addEventListener('visibilitychange', () => {
       audio.setPaused(document.hidden || flow.isPaused);
       if (!document.hidden && !flow.isPaused) resumeLoop();
     });
     reducedMotionQuery.addEventListener('change', (ev) => {
-      renderer.setReducedMotion(ev.matches);
+      renderer?.setReducedMotion(ev.matches);
     });
 
     dom.btnStart.addEventListener('click', () => {
@@ -957,7 +961,7 @@
     });
 
     dom.canvas.addEventListener('pointerdown', (ev) => {
-      if (flow.mode !== 'playing' || flow.isPaused || isTouchDevice) return;
+      if (flow.mode !== 'playing' || flow.isPaused || isTouchDevice || ev.pointerType === 'touch') return;
       if (ev.button !== 0) return;
       audio.unlock();
       pointerAttacking = true;
@@ -974,6 +978,13 @@
     bindTouchButton(dom.touchJump, () => { touchHeld.jump = true; jumpPressedQueued = true; }, () => { touchHeld.jump = false; });
     bindTouchButton(dom.touchAttack, () => { touchHeld.attack = true; attackPressedQueued = true; }, () => { touchHeld.attack = false; attackReleasedQueued = true; });
     bindTouchButton(dom.touchWeapon, () => { switchWeaponQueued = true; }, () => {});
+    bindTouchButton(dom.touchSpecial, () => {
+      if (flow.mode !== 'playing' || flow.isPaused || !wasmExports?.game_cast_special) return;
+      const ev = wasmExports.game_cast_special(statePtr);
+      readSnapshot();
+      handleEvents(ev);
+      if (!(ev & EVENT_SPECIAL)) showCustomToast('Stamina insuficiente', 1.4);
+    }, () => {});
     bindTouchButton(dom.touchInteract, () => { interactQueued = true; }, () => {});
 
     const pauseButtons = [dom.btnPauseResume, dom.btnPauseRestart, dom.btnPauseMenu];
@@ -1045,16 +1056,51 @@
     });
   }
 
+  function waitForKingdomRenderer(timeoutMs = 2500) {
+    if (typeof window.CaminhoDeserto?.createKingdomCampaignRenderer === 'function') {
+      return Promise.resolve(window.CaminhoDeserto.createKingdomCampaignRenderer);
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (fn) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('kingdom-renderer-ready', onReady);
+        clearTimeout(timer);
+        resolve(fn);
+      };
+      const onReady = () => done(window.CaminhoDeserto?.createKingdomCampaignRenderer || null);
+      const timer = setTimeout(() => done(window.CaminhoDeserto?.createKingdomCampaignRenderer || null), timeoutMs);
+      window.addEventListener('kingdom-renderer-ready', onReady);
+    });
+  }
+
+  async function initRenderer() {
+    const factory = await waitForKingdomRenderer(5000);
+    if (typeof factory === 'function') {
+      try {
+        renderer = await factory(dom.canvas, reducedMotionQuery.matches);
+        return;
+      } catch (err) {
+        console.warn('HD-2D WebGL indisponível; usando fallback Canvas 2D:', err);
+      }
+    }
+    if (!renderer) {
+      renderer = new DesertRenderer(dom.canvas, reducedMotionQuery.matches);
+    }
+  }
+
   async function init() {
     bindEvents();
     selectStage(STAGE_BETHLEHEM);
     syncOverlaysAndControls();
     try {
-      wasmExports = await loadWasm();
+      const [exports] = await Promise.all([loadWasm(), initRenderer()]);
+      wasmExports = exports;
       allocateState(wasmExports);
       readSnapshot();
       syncHud();
-      renderer.render(snapshot);
+      renderer?.render(snapshot);
       resumeLoop();
     } catch (err) {
       announce(`Erro ao carregar WebAssembly: ${err.message}`);
