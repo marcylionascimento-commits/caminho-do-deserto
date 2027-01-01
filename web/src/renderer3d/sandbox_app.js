@@ -44,7 +44,7 @@ import {
   ENEMY_LION,
   ENEMY_GOLIATH,
 } from './blood_bridge.js';
-import { KingdomScene25D } from './scene_25d.js';
+import { KingdomScene25D } from './scene_25d.js?v=0.8.2';
 import { KingdomSpriteAtlas } from './kingdom_atlas.js';
 
 const FRAME_INTERVAL_MS = 1000 / 30;

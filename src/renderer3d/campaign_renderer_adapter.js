@@ -2,7 +2,7 @@
 // Exposes window.CaminhoDeserto.createKingdomCampaignRenderer(canvas, reducedMotion).
 
 import { KingdomSpriteAtlas } from './kingdom_atlas.js';
-import { KingdomScene25D } from './scene_25d.js';
+import { KingdomScene25D } from './scene_25d.js?v=0.8.2';
 
 function createAdapter(scene25d, canvas) {
   let lastDt = 1 / 60;

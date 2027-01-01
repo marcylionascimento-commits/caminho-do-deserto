@@ -1821,6 +1821,8 @@ export class KingdomScene25D {
     ctx.save();
 
     // Compact enemy HP bars (hidden at 100% HP; #2E1E16 track / #A6382E fill + bronze rim)
+    const barTopByEnemy = this._barTopByEnemy || (this._barTopByEnemy = new Float32Array(32));
+    for (let i = 0; i < eCount && i < 32; i += 1) barTopByEnemy[i] = -1;
     if (hasEnemyHpBars) {
       for (let i = 0; i < eCount; i += 1) {
         const e = snapshot.enemies[i];
@@ -1835,6 +1837,7 @@ export class KingdomScene25D {
         this._projectInto(this._aPos.x, this._aPos.y, 0.72, this._projOut);
         const bx = Math.round(this._projOut.x - bw * 0.5);
         const by = Math.round(this._projOut.y - bh);
+        if (i < 32) barTopByEnemy[i] = by - 2;
         const ratio = Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp)));
         ctx.fillStyle = 'rgba(14, 8, 12, 0.88)';
         ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
@@ -1949,14 +1952,14 @@ export class KingdomScene25D {
         ctx.fillStyle = '#6ec8ff';
         ctx.fillRect(this._projOut2.x - 3, this._projOut2.y - 3, 6, 6);
 
-        const ds = e.deathState ?? e.death_state ?? DEATH_ALIVE;
-        const hasBar = ds === DEATH_ALIVE && (e.hp < e.maxHp || e.hpBarTimer > 0);
+        const barTop = i < 32 ? barTopByEnemy[i] : -1;
+        const labelY = barTop >= 0 ? Math.min(this._projOut.y - 6, barTop - 7) : this._projOut.y - 6;
         ctx.fillStyle = '#ffe8a8';
         const stateName = AI_STATE_NAMES[e.aiState] || String(e.aiState);
         ctx.fillText(
           `${ENEMY_NAMES[e.kind] || '?'} · ${stateName} HP:${e.hp}`,
           this._projOut.x - 4,
-          this._projOut.y - (hasBar ? 22 : 6)
+          labelY
         );
       }
 
@@ -2223,9 +2226,9 @@ export class KingdomScene25D {
         const chargeReady = isCharging && p.chargeTime >= CHARGE_READY_SEC;
         this.playerMat.color.copy(p.hitFlash > 0 ? this._colorHit : this._colorWhite);
         this.playerMat.emissive.copy(
-          isPraying ? this._colorPray : chargeReady ? this._colorChargeReady : isCharging ? this._colorCharge : this._colorEmissiveBase
+          isPraying ? this._colorPray : chargeReady ? this._colorCharge : isCharging ? this._colorCharge : this._colorEmissiveBase
         );
-        this.playerMat.emissiveIntensity = isPraying ? 0.62 : chargeReady ? 0.92 : isCharging ? 0.68 : p.hitFlash > 0 ? 0.95 : 0.36;
+        this.playerMat.emissiveIntensity = isPraying ? 0.24 : chargeReady ? 0.16 : isCharging ? 0.10 : p.hitFlash > 0 ? 0.45 : 0.34;
         this.playerMesh.rotation.z = leanZ;
         this.playerMesh.position.set(this._pPos.x + vibX, this._pPos.y + bobY, 0.62);
         this.playerMesh.scale.set(dir * sc * p.squashX * strideScaleX, sc * p.squashY * strideScaleY, 1);
@@ -2251,20 +2254,20 @@ export class KingdomScene25D {
     // Charge aura + additive staff tip glow + whirling sling arc
     if (isCharging && p.chargeTime > 0.04 && pDeathState === DEATH_ALIVE) {
       const pct = Math.min(1, p.chargeTime / CHARGE_READY_SEC);
-      const pulse = pct >= 1 ? (1.12 + Math.sin(time * 26) * 0.2) : (0.62 + pct * 0.48);
+      const pulse = pct >= 1 ? (1.12 + Math.sin(time * 26) * 0.16) : (0.62 + pct * 0.44);
       this.chargeAuraMesh.visible = true;
-      this.chargeAuraMesh.position.set(this._pPos.x + vibX, this._pPos.y + 0.78 + bobY, 0.58);
+      this.chargeAuraMesh.position.set(this._pPos.x + vibX, this._pPos.y + 0.78 + bobY, 0.54);
       this.chargeAuraMesh.scale.set(pulse, pulse, 1);
-      this.chargeAuraMat.opacity = 0.22 + pct * 0.42;
+      this.chargeAuraMat.opacity = 0.10 + pct * 0.18;
       this.chargeAuraMat.color.copy(pct >= 1 ? this._colorChargeReady : this._colorCharge);
 
       const showStaffGlow = !isSling && !p.mounted;
       this.staffTipGlowMesh.visible = showStaffGlow;
       if (showStaffGlow) {
-        const gScale = (0.58 + pct * 0.62) + (pct >= 1 ? Math.sin(time * 28) * 0.14 : 0);
+        const gScale = (0.58 + pct * 0.56) + (pct >= 1 ? Math.sin(time * 28) * 0.12 : 0);
         this.staffTipGlowMesh.position.set(this._pPos.x - dir * 0.54 + vibX, this._pPos.y + 1.06 + bobY, 0.72);
         this.staffTipGlowMesh.scale.set(gScale, gScale, 1);
-        this.staffTipGlowMat.opacity = 0.28 + pct * 0.64;
+        this.staffTipGlowMat.opacity = 0.18 + pct * 0.32;
         this.staffTipGlowMat.color.copy(pct >= 1 ? this._colorChargeReady : this._colorCharge);
       }
 
@@ -2273,12 +2276,13 @@ export class KingdomScene25D {
         const useWalkSling = Boolean(this.davidChargeWalkSheet) && !p.mounted;
         this.slingSpinMesh.position.set(
           this._pPos.x + (useWalkSling ? -dir * 0.06 : dir * 0.14),
-          this._pPos.y + (p.mounted ? 1.72 : useWalkSling ? 1.42 + bobY : 1.48),
+          this._pPos.y + (p.mounted ? 1.72 : useWalkSling ? 1.34 + bobY : 1.48),
           0.72
         );
         this.slingSpinMesh.rotation.z = time * (10 + pct * 14) * dir;
-        this.slingSpinMesh.scale.set(0.72 + pct * 0.36, 0.72 + pct * 0.36, 1);
-        this.slingSpinMat.opacity = (useWalkSling ? 0.28 : 0.45) + pct * (useWalkSling ? 0.32 : 0.5);
+        const spinScale = useWalkSling ? (0.65 + pct * 0.20) : (0.72 + pct * 0.36);
+        this.slingSpinMesh.scale.set(spinScale, spinScale, 1);
+        this.slingSpinMat.opacity = useWalkSling ? (0.12 + pct * 0.16) : (0.36 + pct * 0.42);
       }
     } else if (isPraying) {
       this.chargeAuraMesh.visible = true;
